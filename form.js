@@ -34,6 +34,8 @@ const FIELD_IDS = Object.freeze({
       phoneNumber: 118,
       email: 119,
       newHireName: 120,
+      workprogram: 132,
+      referrer: 133,
     },
     flightStatus: 107,
     flightFarm: 109,
@@ -647,6 +649,18 @@ async function appendEmployeeRequestsToOutputTable(requests) {
         FIELD_IDS.request.output.newHireName,
         index,
         newHireName,
+      ),
+      setOutputFieldValue(
+        "workprogram",
+        FIELD_IDS.request.output.workprogram,
+        index,
+        String(request.Workprogram ?? ""),
+      ),
+      setOutputFieldValue(
+        "referrer",
+        FIELD_IDS.request.output.referrer,
+        index,
+        String(request.Referrer ?? ""),
       ),
     );
   }

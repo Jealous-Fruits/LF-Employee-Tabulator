@@ -33,6 +33,8 @@ type TemporaryWorkerRow = {
   Farm: string
   FullName: string
   Workprogram: string
+  Referrer: string
+  Position: string
   PhoneNumber: string
   Email: string
   Saved: boolean
@@ -70,6 +72,12 @@ const NEW_WORKER_PROGRAM_OPTIONS = [
   '(AG-OTHER)',
   '(SAWP-JAM)',
   '(SAWP-MEX)',
+]
+const NEW_WORKER_POSITION_OPTIONS = [
+  'Tractor Operator',
+  'Field Hand',
+  'Plant Worker',
+  'Forklift Operator',
 ]
 const MAX_WORKERS_PER_ADD = 1000
 const LF_SANDBOX_ORIGIN = 'https://sandbox-forms.laserfiche.ca'
@@ -163,6 +171,7 @@ function toRequestPayload(row: RequestRow): Record<string, unknown> {
   return {
     Employee_Number: row.Employee_Number,
     FullName: row.FullName,
+    Workprogram: row.Workprogram ?? '',
     Request_Status: row.Request_Status,
     Farm: row.Farm,
     Preferred_Arrival_By: dateTimeForLaser(row.Preferred_Arrival_By, ''),
@@ -1090,6 +1099,8 @@ function App() {
           Request_Status: 'Requested',
           Farm: worker.Farm,
           Workprogram: worker.Workprogram,
+          Referrer: worker.Referrer,
+          Position: worker.Position,
           Preferred_Arrival_By: '',
           Flight_Number: '',
           Flight_Carrier: '',
@@ -1141,6 +1152,8 @@ function App() {
         Farm: workerFarm,
         FullName: '',
         Workprogram: '',
+        Referrer: '',
+        Position: '',
         PhoneNumber: '',
         Email: '',
         Saved: false,
@@ -1155,7 +1168,7 @@ function App() {
   // Update the optional identity and contact fields for a new worker request.
   function updateTemporaryWorker(
     rowId: string,
-    field: 'FullName' | 'Workprogram' | 'PhoneNumber' | 'Email',
+    field: 'FullName' | 'Workprogram' | 'Referrer' | 'Position' | 'PhoneNumber' | 'Email',
     value: string,
   ) {
     setTemporaryWorkers((current) =>
@@ -1297,7 +1310,7 @@ function App() {
               <div className="table-title"><span className="section-index">02</span><h2>Request additional workers</h2><span className="count-chip">{temporaryWorkers.length}</span></div>
             </div>
             <div className="worker-request-panel">
-              <p className="worker-request-intro">Add workers for one farm at a time. Select another farm and add more workers to build a multi-farm request. Names, work program, and contact details are optional.</p>
+              <p className="worker-request-intro">Add workers for one farm at a time. Select another farm and add more workers to build a multi-farm request. Name, work program, referrer, position, and contact details are optional.</p>
               <div className="worker-request-controls">
                 <label>
                   Farm
@@ -1331,7 +1344,7 @@ function App() {
                 <div className="worker-list-wrap">
                   <table className="worker-list">
                     <thead>
-                      <tr><th>Farm</th><th>Name (optional)</th><th>Work Program (optional)</th><th>Phone number (optional)</th><th>Email (optional)</th><th>Save status</th><th><span className="sr-only">Actions</span></th></tr>
+                      <tr><th>Farm</th><th>Name (optional)</th><th>Work Program (optional)</th><th>Referrer (optional)</th><th>Position (optional)</th><th>Phone number (optional)</th><th>Email (optional)</th><th>Save status</th><th><span className="sr-only">Actions</span></th></tr>
                     </thead>
                     <tbody>
                       {temporaryWorkers.map((worker, index) => (
@@ -1342,6 +1355,13 @@ function App() {
                             <select aria-label={`Work Program for new worker request ${index + 1}`} value={worker.Workprogram} onChange={(event) => updateTemporaryWorker(worker.__lfRowId, 'Workprogram', event.target.value)} disabled={saving || worker.Saved}>
                               <option value="">Select a work program</option>
                               {NEW_WORKER_PROGRAM_OPTIONS.map((program) => <option key={program} value={program}>{program}</option>)}
+                            </select>
+                          </td>
+                          <td><input aria-label={`Referrer for new worker request ${index + 1}`} value={worker.Referrer} onChange={(event) => updateTemporaryWorker(worker.__lfRowId, 'Referrer', event.target.value)} disabled={saving || worker.Saved} /></td>
+                          <td>
+                            <select aria-label={`Position for new worker request ${index + 1}`} value={worker.Position} onChange={(event) => updateTemporaryWorker(worker.__lfRowId, 'Position', event.target.value)} disabled={saving || worker.Saved}>
+                              <option value="">Select a position</option>
+                              {NEW_WORKER_POSITION_OPTIONS.map((position) => <option key={position} value={position}>{position}</option>)}
                             </select>
                           </td>
                           <td><input aria-label={`Phone number for new worker request ${index + 1}`} type="tel" value={worker.PhoneNumber} onChange={(event) => updateTemporaryWorker(worker.__lfRowId, 'PhoneNumber', event.target.value)} disabled={saving || worker.Saved} /></td>

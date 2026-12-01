@@ -27,7 +27,7 @@ The grid displays employee number, name, Work Program, current status, request s
 
 The Current Status and Request Status header filters are dropdowns. The Farm filter is also a dropdown, with the supplied worksite choices and a Blank option.
 
-The **Additional workers** tab allows any user to request a quantity of workers for a selected farm (up to 1,000 per add action), with optional name, Work Program, phone number, and email per worker. Work Program choices are `Canadian`, `LMIA`, `(AG-GUAT)`, `(AG-JAM)`, `(AG-MEX)`, `(AG-OTHER)`, `(SAWP-JAM)`, and `(SAWP-MEX)`. Add another batch after selecting a different farm to make a multi-farm request. Each generated worker receives a unique negative employee number for routing as a temporary worker within the current page session. These rows are sent through the save message with Request Status `Requested`; flight and preferred-date fields remain blank/default. The selected Work Program is included in the message to the form, but is not yet written to an output-table field. Saved worker rows stay visible and can be removed before submitting the form; removal deletes the matching temporary-worker row from output table `71`. This removal control applies only to additional-worker requests; saved employee request rows cannot currently be removed from the page.
+The **Additional workers** tab allows any user to request a quantity of workers for a selected farm (up to 1,000 per add action), with optional name, Work Program, Referrer, Position, phone number, and email per worker. Work Program choices are `Canadian`, `LMIA`, `(AG-GUAT)`, `(AG-JAM)`, `(AG-MEX)`, `(AG-OTHER)`, `(SAWP-JAM)`, and `(SAWP-MEX)`; Position choices are `Tractor Operator`, `Field Hand`, `Plant Worker`, and `Forklift Operator`. Add another batch after selecting a different farm to make a multi-farm request. Each generated worker receives a unique negative employee number for routing as a temporary worker within the current page session. These rows are sent through the save message with Request Status `Requested`; flight and preferred-date fields remain blank/default. The selected Work Program and Referrer are written to output-table fields `132` and `133`; Position is included in the message to the form but is not yet written to an output-table field. Saved worker rows stay visible and can be removed before submitting the form; removal deletes the matching temporary-worker row from output table `71`. This removal control applies only to additional-worker requests; saved employee request rows cannot currently be removed from the page.
 
 Only `HR` and `Manager` are recognized roles. An absent or unknown role leaves the grid read-only and displays an error. Available transitions are:
 
@@ -98,6 +98,8 @@ The Airline column is a dropdown with Air Canada, WestJet, Porter Airlines, Air 
 | Phone Number | 118 |
 | Email | 119 |
 | New Hire Name | 120 |
+| Work Program | 132 |
+| Referrer | 133 |
 
 Blank request status, farm, and flight number values are written as `Cancel`, `TBD`, and `TBD`; blank dates use `{ dateStr: "1900-01-01" }`. New Hire Name is populated only for temporary workers with a negative employee number and is blank when not provided; it remains blank for standard employee requests. Phone number and email are blank when not provided. There is no separate flight output table or second iframe.
 
