@@ -45,7 +45,14 @@ type TemporaryWorkerRow = {
   Saved: boolean
 }
 
-type PageTab = 'employee-requests' | 'additional-workers' | 'flight-entry'
+type PageTab =
+  | 'employee-requests'
+  | 'additional-workers'
+  | 'flight-entry'
+  | 'accommodation-overview'
+  | 'worker-accommodation'
+  | 'reservations'
+  | 'accommodation-management'
 type PendingOperation =
   | {
     kind: 'save'
@@ -59,8 +66,10 @@ type TabDefinition = {
   id: PageTab
   label: string
   panelId: string
+  description: string
   roles: readonly UserRole[]
   saveComponent?: SaveComponentKey
+  category?: 'accommodation'
 }
 
 type ParsedFlightCsv = {
@@ -109,6 +118,7 @@ const TAB_DEFINITIONS: readonly TabDefinition[] = [
     id: 'employee-requests',
     label: 'Employee requests',
     panelId: 'employee-requests-panel',
+    description: 'Track employee hiring, return requests, worksites, and flight details.',
     roles: ['HR', 'Manager'],
     saveComponent: 'employeeRequests',
   },
@@ -116,6 +126,7 @@ const TAB_DEFINITIONS: readonly TabDefinition[] = [
     id: 'additional-workers',
     label: 'Additional workers',
     panelId: 'additional-workers-panel',
+    description: 'Request additional workers for selected worksites.',
     roles: ['HR', 'Manager'],
     saveComponent: 'additionalWorkers',
   },
@@ -123,7 +134,40 @@ const TAB_DEFINITIONS: readonly TabDefinition[] = [
     id: 'flight-entry',
     label: 'Flight Entry',
     panelId: 'flight-entry-panel',
+    description: 'Preview worker flight data from a local CSV file.',
     roles: ['HR'],
+  },
+  {
+    id: 'accommodation-overview',
+    label: 'Accommodation Overview',
+    panelId: 'accommodation-overview-panel',
+    description: 'Review accommodation capacity, occupancy, reservations, availability, and inspection dates. Roll Call will be available from this tab.',
+    roles: ['HR', 'Manager'],
+    category: 'accommodation',
+  },
+  {
+    id: 'worker-accommodation',
+    label: 'Worker Accommodation',
+    panelId: 'worker-accommodation-panel',
+    description: 'Review and manage worker accommodation assignments, including individual and batch changes.',
+    roles: ['HR'],
+    category: 'accommodation',
+  },
+  {
+    id: 'reservations',
+    label: 'Reservations',
+    panelId: 'reservations-panel',
+    description: 'Review worker reservations and prepare accommodation or room updates.',
+    roles: ['HR'],
+    category: 'accommodation',
+  },
+  {
+    id: 'accommodation-management',
+    label: 'Accommodation Management',
+    panelId: 'accommodation-management-panel',
+    description: 'Add accommodations and maintain property, capacity, rental, inspection, and supporting-document information.',
+    roles: ['HR'],
+    category: 'accommodation',
   },
 ]
 
@@ -1113,9 +1157,7 @@ function App() {
       if (receivedRole !== 'HR' && receivedRole !== 'Manager') {
         role.current = null
         setUserRole(null)
-        setActiveTab((currentTab) =>
-          currentTab === 'flight-entry' ? 'employee-requests' : currentTab,
-        )
+        setActiveTab('employee-requests')
         clearFlightCsv()
         setReady(false)
         setRowCount(0)
@@ -1128,9 +1170,7 @@ function App() {
         !Array.isArray(flightRows)) {
         role.current = null
         setUserRole(null)
-        setActiveTab((currentTab) =>
-          currentTab === 'flight-entry' ? 'employee-requests' : currentTab,
-        )
+        setActiveTab('employee-requests')
         clearFlightCsv()
         setReady(false)
         setRowCount(0)
@@ -1140,10 +1180,12 @@ function App() {
 
       role.current = receivedRole
       setUserRole(receivedRole)
+      setActiveTab((currentTab) =>
+        buildVisibleTabs(receivedRole).some((tab) => tab.id === currentTab)
+          ? currentTab
+          : 'employee-requests',
+      )
       if (receivedRole !== 'HR') {
-        setActiveTab((currentTab) =>
-          currentTab === 'flight-entry' ? 'employee-requests' : currentTab,
-        )
         clearFlightCsv()
       }
       const worksites = [...new Set(worksiteValues.map((worksite) => {
@@ -1474,6 +1516,7 @@ function App() {
   }, [shouldWarnBeforeUnload])
 
   const visibleTabs = ready ? buildVisibleTabs(userRole) : []
+  const activeTabDefinition = TAB_DEFINITIONS.find((tab) => tab.id === activeTab)
 
   // Render the request heading, workflow tabs, active panel, and shared save controls.
   return (
@@ -1482,15 +1525,32 @@ function App() {
       <section className="page-heading">
         <div>
           <p className="eyebrow">PEOPLE OPERATIONS <span>/</span> EMPLOYEE REQUESTS</p>
-          <h1>Employee Hiring and Flight Requests</h1>
-          <p className="subheading">Track employee hiring and return requests, worksites, and flight details.</p>
+          <h1>{activeTabDefinition?.category === 'accommodation'
+            ? activeTabDefinition.label
+            : 'Employee Hiring and Flight Requests'}</h1>
+          <p className="subheading">{activeTabDefinition?.category === 'accommodation'
+            ? 'Accommodation workspace'
+            : 'Track employee hiring and return requests, worksites, and flight details.'}</p>
         </div>
-        <div className="record-total"><strong>{activeTab === 'employee-requests' ? rowCount.toLocaleString() : activeTab === 'additional-workers' ? temporaryWorkers.length.toLocaleString() : flightCsvRows.length.toLocaleString()}</strong><span>{activeTab === 'employee-requests' ? 'records' : activeTab === 'additional-workers' ? 'requested workers' : 'flight rows'}</span></div>
+        {activeTabDefinition?.category !== 'accommodation' && (
+          <div className="record-total">
+            <strong>{activeTab === 'employee-requests'
+              ? rowCount.toLocaleString()
+              : activeTab === 'additional-workers'
+                ? temporaryWorkers.length.toLocaleString()
+                : flightCsvRows.length.toLocaleString()}</strong>
+            <span>{activeTab === 'employee-requests'
+              ? 'records'
+              : activeTab === 'additional-workers'
+                ? 'requested workers'
+                : 'flight rows'}</span>
+          </div>
+        )}
       </section>
 
       {/* Show role-permitted tabs after the initial data package is validated. */}
       {visibleTabs.length > 0 && (
-        <nav className="page-tabs" role="tablist" aria-label="Request tools">
+        <nav className="page-tabs" role="tablist" aria-label="Employee and accommodation tools">
           {visibleTabs.map((tab) => (
             <button
               key={tab.id}
@@ -1513,7 +1573,9 @@ function App() {
         className="table-section"
         aria-label={activeTab === 'employee-requests'
           ? 'Employee records'
-          : activeTab === 'additional-workers' ? 'Additional worker requests' : 'Flight entry'}
+          : activeTab === 'additional-workers'
+            ? 'Additional worker requests'
+            : activeTabDefinition?.label ?? 'Request tools'}
       >
         {activeTab === 'employee-requests' ? (
           <div id="employee-requests-panel" role="tabpanel" aria-labelledby="employee-requests-tab">
@@ -1612,7 +1674,7 @@ function App() {
               <span>{unsavedWorkerCount} pending, {temporaryWorkers.length - unsavedWorkerCount} saved</span>
             </footer>
           </div>
-        ) : (
+        ) : activeTab === 'flight-entry' ? (
           <div id="flight-entry-panel" role="tabpanel" aria-labelledby="flight-entry-tab">
             <div className="table-toolbar">
               <div className="table-title"><span className="section-index">03</span><h2>Flight Entry</h2><span className="count-chip">{flightCsvRows.length.toLocaleString()}</span></div>
@@ -1660,7 +1722,26 @@ function App() {
               ) : null}
             </div>
           </div>
-        )}
+        ) : activeTabDefinition?.category === 'accommodation' ? (
+          <div
+            id={activeTabDefinition.panelId}
+            role="tabpanel"
+            aria-labelledby={`${activeTab}-tab`}
+          >
+            <div className="table-toolbar">
+              <div className="table-title">
+                <h2>{activeTabDefinition.label}</h2>
+              </div>
+            </div>
+            <div className="accommodation-placeholder">
+              <p className="worker-request-intro">{activeTabDefinition.description}</p>
+              <div className="accommodation-placeholder-note" role="status">
+                <strong>Accommodation tools are being set up.</strong>
+                <span>Data connections, fields, and actions will be added in a later step.</span>
+              </div>
+            </div>
+          </div>
+        ) : null}
       </section>
 
       {/* Save all pending edits and show their current save/submission status. */}

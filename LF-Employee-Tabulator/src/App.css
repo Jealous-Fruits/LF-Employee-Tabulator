@@ -141,12 +141,17 @@
   flex: 0 0 auto;
   gap: 4px;
   margin-bottom: 6px;
+  overflow-x: auto;
   border-bottom: 1px solid var(--line);
 }
 
 #employee-requests-panel,
 #additional-workers-panel,
-#flight-entry-panel {
+#flight-entry-panel,
+#accommodation-overview-panel,
+#worker-accommodation-panel,
+#reservations-panel,
+#accommodation-management-panel {
   height: 100%;
   min-height: 0;
   display: flex;
@@ -154,6 +159,7 @@
 }
 
 .page-tab {
+  flex: 0 0 auto;
   min-height: 39px;
   border: 0;
   border-bottom: 2px solid transparent;
@@ -163,6 +169,7 @@
   font: inherit;
   font-size: 12px;
   font-weight: 650;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -370,6 +377,29 @@
   overflow: auto;
   padding: 14px 18px;
   box-sizing: border-box;
+}
+
+.accommodation-placeholder {
+  min-height: 0;
+  flex: 1 1 0;
+  overflow: auto;
+  padding: 14px 18px;
+  box-sizing: border-box;
+}
+
+.accommodation-placeholder-note {
+  display: grid;
+  gap: 5px;
+  max-width: 620px;
+  border: 1px solid var(--line);
+  padding: 16px;
+  background: #f8faf8;
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.accommodation-placeholder-note span {
+  color: var(--muted);
 }
 
 .flight-csv-upload {

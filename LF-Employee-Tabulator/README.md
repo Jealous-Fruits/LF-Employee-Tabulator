@@ -31,6 +31,17 @@ The **Additional workers** tab allows any user to request a quantity of workers 
 
 The HR-only **Flight Entry** demo tab accepts a worker-flight CSV and displays the parsed values in a table using the first row as headers. Parsing happens locally in the browser; this proof of concept does not upload, join, or save the CSV data. Tabs remain hidden until the initial data package has been received and validated.
 
+Accommodation workflow tabs are scaffolded as placeholders and do not yet load accommodation data or submit accommodation actions:
+
+| Tab | Access | Description |
+| --- | --- | --- |
+| Accommodation Overview | HR, Manager | Review accommodation capacity, occupancy, reservations, availability, and inspection dates. Roll Call is planned as an Overview function. |
+| Worker Accommodation | HR | Manage worker accommodation assignments, including individual and batch changes. |
+| Reservations | HR | Review worker reservations and prepare accommodation or room updates. |
+| Accommodation Management | HR | Add accommodations and maintain property, capacity, rental, inspection, and supporting-document information. |
+
+Access Administration remains in Laserfiche. Group Move is not a separate tab; batch assignment changes are planned under Worker Accommodation. Data connections, required fields, and actions will be implemented in a later phase.
+
 Only `HR` and `Manager` are recognized roles. An absent or unknown role leaves the grid read-only and displays an error. Available transitions are:
 
 | Role | Current status | Allowed next statuses |
