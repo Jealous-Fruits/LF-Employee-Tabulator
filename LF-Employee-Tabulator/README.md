@@ -21,7 +21,7 @@ The live site URL is <https://jealous-fruits.github.io/LF-Employee-Tabulator/>. 
 
 Embed one hosted page at <https://jealous-fruits.github.io/LF-Employee-Tabulator/>. The URL does not use a `view` parameter; the supplied Role determines which fields are editable.
 
-The form script reads employees from table field `93`, worksite choices from field `112`, Role from field `110`, employee PII from table field `123`, employee workprograms from table field `124`, and active flight details from fields `100` through `105`. The lookup-done signals for the PII and workprogram tables are fields `128` and `129`; the employee table-ready signal is field `97`. Fields `107`, `109`, and `108` provide request status, farm, and preferred arrival/departure date for the flight rows. Fields `106` and `117` are not accessed.
+The form script reads employees from table field `93`, worksite choices from field `112`, Role from field `110`, employee PII from table field `123`, employee workprograms from table field `124`, accommodation definitions from table field `134`, and active flight details from fields `100` through `105`. The lookup-done signals for the PII and workprogram tables are fields `128` and `129`; the employee table-ready signal is field `97`. Field `134` itself is used as the accommodation table-ready signal, debounced before the initial package is sent. Fields `107`, `109`, and `108` provide request status, farm, and preferred arrival/departure date for the flight rows. Fields `106` and `117` are not accessed.
 
 The grid displays employee number, name, Work Program, current status, request status, worksite, preferred arrival/departure, and the employee's active flight number, carrier, destination, date, and time. Birthdate is displayed to HR users only. Work Program and Birthdate are read-only. The Origin column is hidden but its data remains in the request rows and save flow. Only one active flight record is maintained per employee. Request Status, worksite, and preferred date are per employee; edits to a flight's carrier, route, date, or time update all displayed employees using that flight number.
 
@@ -31,16 +31,16 @@ The **Additional workers** tab allows any user to request a quantity of workers 
 
 The HR-only **Flight Entry** demo tab accepts a worker-flight CSV and displays the parsed values in a table using the first row as headers. Parsing happens locally in the browser; this proof of concept does not upload, join, or save the CSV data. Tabs remain hidden until the initial data package has been received and validated.
 
-Accommodation workflow tabs are scaffolded as placeholders and do not yet load accommodation data or submit accommodation actions:
+The Accommodation Overview displays records from table `134`, including Unit ID (`135`), Property Name (`136`), Accommodation Name (`137`), Type (`138`), Address (`139`), Status (`140`), Ownership (`141`), Rental Start (`143`), Rental End (`144`), Units (`145`), Rooms (`146`), and Approved Capacity (`147`). Roll Call is planned as an Overview function. Worker Accommodation, Reservations, and Accommodation Management remain placeholders and do not yet submit accommodation actions:
 
 | Tab | Access | Description |
 | --- | --- | --- |
-| Accommodation Overview | HR, Manager | Review accommodation capacity, occupancy, reservations, availability, and inspection dates. Roll Call is planned as an Overview function. |
+| Accommodation Overview | HR, Manager | Browse accommodation property details, status, ownership, rental dates, unit and room counts, and approved capacity. Roll Call is planned as an Overview function. |
 | Worker Accommodation | HR | Manage worker accommodation assignments, including individual and batch changes. |
 | Reservations | HR | Review worker reservations and prepare accommodation or room updates. |
 | Accommodation Management | HR | Add accommodations and maintain property, capacity, rental, inspection, and supporting-document information. |
 
-Access Administration remains in Laserfiche. Group Move is not a separate tab; batch assignment changes are planned under Worker Accommodation. Data connections, required fields, and actions will be implemented in a later phase.
+Access Administration remains in Laserfiche. Group Move is not a separate tab; batch assignment changes are planned under Worker Accommodation. Data connections and required fields for the remaining accommodation tabs will be implemented in a later phase.
 
 Only `HR` and `Manager` are recognized roles. An absent or unknown role leaves the grid read-only and displays an error. Available transitions are:
 
@@ -76,6 +76,9 @@ The page receives one versioned `employee-tabulator:init` payload. Tab data is b
         flights: [{ Employee_Number: "4790", Request_Status: "Requested", Farm: "North Farm", Flight_Number: "AC123" }],
       },
       additionalWorkers: {},
+      accommodationOverview: {
+        accommodations: [{ UnitID: "UNIT-01", Accommodation_Name: "North House", Approved_Capacity: "24" }],
+      },
       flightEntry: {},
     },
     Role: "HR",
@@ -86,7 +89,7 @@ The page receives one versioned `employee-tabulator:init` payload. Tab data is b
 }
 ```
 
-The required data components are employee table `93` (ready signal `97`), employee PII `123` (ready signal `128`, HR only), employee Work Programs `124` (ready signal `129`), flight fields `100`-`109` (lookup-ready field `101`), worksites `112`, and role `110`. The form logs the required component names/field IDs at startup and a component-ready message as each signal arrives. It does not log the row contents. Employee records are joined by employee number; `Workprogram` is included for both roles, while `Birthdate` is read and included only for HR. The package builder omits tabs the current role cannot access.
+The required data components are employee table `93` (ready signal `97`), employee PII `123` (ready signal `128`, HR only), employee Work Programs `124` (ready signal `129`), accommodation table `134` (debounced field-change signal), flight fields `100`-`109` (lookup-ready field `101`), worksites `112`, and role `110`. The form logs the required component names/field IDs at startup and a component-ready message as each signal arrives. It does not log the row contents. Employee records are joined by employee number; `Workprogram` is included for both roles, while `Birthdate` is read and included only for HR. The package builder omits tabs the current role cannot access.
 
 Autocomplete suggestions include flights with a future date and flights today only when their time is still ahead; past or undated flights are not suggested. Existing flight data remains available for lookup if a number is entered manually. Selecting an existing flight number fills its carrier, route, and date/time; entering a new number clears those details for manual entry. Date/time values use the LFForm DateTime shape `{ dateStr, timeStr? }`.
 

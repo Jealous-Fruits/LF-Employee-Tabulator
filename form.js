@@ -5,6 +5,7 @@ const FIELD_IDS = Object.freeze({
   employeePiiReady: 128,
   employeeWorkprograms: 124,
   employeeWorkprogramsReady: 129,
+  accommodations: 134,
   flight: {
     employeeNumber: 100,
     number: 101,
@@ -48,6 +49,7 @@ const DATA_COMPONENTS = Object.freeze({
   employeeTable: { valueFieldId: FIELD_IDS.employeeTable, readyFieldId: FIELD_IDS.employeeTableReady },
   employeePii: { valueFieldId: FIELD_IDS.employeePii, readyFieldId: FIELD_IDS.employeePiiReady },
   employeeWorkprograms: { valueFieldId: FIELD_IDS.employeeWorkprograms, readyFieldId: FIELD_IDS.employeeWorkprogramsReady },
+  accommodations: { valueFieldId: FIELD_IDS.accommodations, readyFieldId: FIELD_IDS.accommodations },
   flightTable: {
     valueFieldIds: [
       FIELD_IDS.flight.employeeNumber,
@@ -69,6 +71,7 @@ const TAB_DEFINITIONS = Object.freeze({
   employeeRequests: { roles: ["HR", "Manager"], saveEnabled: true },
   additionalWorkers: { roles: ["HR", "Manager"], saveEnabled: true },
   flightEntry: { roles: ["HR"], saveEnabled: false },
+  accommodationOverview: { roles: ["HR", "Manager"], saveEnabled: false },
 });
 
 function debounce(func, delay = 500) {
@@ -293,6 +296,18 @@ function tableValue(row, names) {
   return "";
 }
 
+function tableComponentValue(record, fieldId) {
+  if (!record || typeof record !== "object") return "";
+  const component = Object.values(record).find(
+    (item) =>
+      item &&
+      typeof item === "object" &&
+      Number(item.fieldId) === fieldId &&
+      Object.hasOwn(item, "data"),
+  );
+  return component?.data ?? "";
+}
+
 function normalizeEmployeeNumber(value) {
   return String(value ?? "").trim();
 }
@@ -337,6 +352,31 @@ function readEmployeeWorkprogramRows() {
       "workprogram",
       "Work Program",
     ]),
+  }));
+}
+
+function readAccommodationRows() {
+  const rawValues = LFForm.getFieldValues({
+    fieldId: FIELD_IDS.accommodations,
+  });
+  const records = Array.isArray(rawValues)
+    ? rawValues
+    : rawValues == null
+      ? []
+      : [rawValues];
+  return records.map((record) => ({
+    UnitID: tableComponentValue(record, 135),
+    Property_Name: tableComponentValue(record, 136),
+    Accommodation_Name: tableComponentValue(record, 137),
+    Type: tableComponentValue(record, 138),
+    Address: tableComponentValue(record, 139),
+    Status: tableComponentValue(record, 140),
+    Ownership: tableComponentValue(record, 141),
+    Rental_Start: tableComponentValue(record, 143),
+    Rental_End: tableComponentValue(record, 144),
+    Units: tableComponentValue(record, 145),
+    Rooms: tableComponentValue(record, 146),
+    Approved_Capacity: tableComponentValue(record, 147),
   }));
 }
 
@@ -424,10 +464,15 @@ function buildFlightEntryTabData() {
   return {};
 }
 
+function buildAccommodationOverviewTabData() {
+  return { accommodations: readAccommodationRows() };
+}
+
 function buildTabsData(role) {
   const tabs = {
     employeeRequests: buildEmployeeRequestsTabData(role),
     additionalWorkers: buildAdditionalWorkersTabData(),
+    accommodationOverview: buildAccommodationOverviewTabData(),
   };
   if (role === "HR") {
     tabs.flightEntry = buildFlightEntryTabData();
@@ -487,6 +532,8 @@ function sendDataToTabulator() {
     employeeCount: payload.data.employees.length,
     worksiteCount: payload.data.worksites.length,
     flightCount: payload.data.flights.length,
+    accommodationCount:
+      payload.data.tabs.accommodationOverview.accommodations.length,
   });
 }
 
@@ -1137,6 +1184,14 @@ LFForm.onFieldChange(
     sendDataToTabulator();
   },
   { fieldId: FIELD_IDS.employeeWorkprogramsReady },
+);
+
+LFForm.onFieldChange(
+  debounce(() => {
+    markDataComponentReceived("accommodations");
+    sendDataToTabulator();
+  }),
+  { fieldId: FIELD_IDS.accommodations },
 );
 
 LFForm.onFieldChange(

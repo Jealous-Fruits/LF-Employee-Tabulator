@@ -448,6 +448,10 @@
   white-space: pre-wrap;
 }
 
+.accommodation-table {
+  min-width: 1280px;
+}
+
 .flight-csv-table th,
 .flight-csv-table td {
   border-bottom: 1px solid #e8ece8;

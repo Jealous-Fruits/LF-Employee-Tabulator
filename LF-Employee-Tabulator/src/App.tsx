@@ -77,6 +77,23 @@ type ParsedFlightCsv = {
   rows: string[][]
 }
 
+type AccommodationRecord = Record<string, unknown>
+
+const ACCOMMODATION_COLUMNS: { field: string; title: string }[] = [
+  { field: 'UnitID', title: 'Unit ID' },
+  { field: 'Property_Name', title: 'Property Name' },
+  { field: 'Accommodation_Name', title: 'Accommodation Name' },
+  { field: 'Type', title: 'Type' },
+  { field: 'Address', title: 'Address' },
+  { field: 'Status', title: 'Status' },
+  { field: 'Ownership', title: 'Ownership' },
+  { field: 'Rental_Start', title: 'Rental Start' },
+  { field: 'Rental_End', title: 'Rental End' },
+  { field: 'Units', title: 'Units' },
+  { field: 'Rooms', title: 'Rooms' },
+  { field: 'Approved_Capacity', title: 'Approved Capacity' },
+]
+
 // Form fields, airline choices, and limits used across the request workflows.
 const FLIGHT_FIELDS = [
   'Flight_Number',
@@ -141,7 +158,7 @@ const TAB_DEFINITIONS: readonly TabDefinition[] = [
     id: 'accommodation-overview',
     label: 'Accommodation Overview',
     panelId: 'accommodation-overview-panel',
-    description: 'Review accommodation capacity, occupancy, reservations, availability, and inspection dates. Roll Call will be available from this tab.',
+    description: 'Browse accommodation names and property details, status, ownership, rental dates, unit and room counts, and approved capacity. Roll Call will be available from this tab.',
     roles: ['HR', 'Manager'],
     category: 'accommodation',
   },
@@ -174,6 +191,21 @@ const TAB_DEFINITIONS: readonly TabDefinition[] = [
 function buildVisibleTabs(role: UserRole | null): TabDefinition[] {
   if (!role) return []
   return TAB_DEFINITIONS.filter((tab) => tab.roles.includes(role))
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+function displayAccommodationCell(value: unknown): string {
+  if (value == null) return ''
+  if (typeof value !== 'object') return String(value)
+  const date = dateForGrid(value)
+  if (date) return date
+  const record = value as Record<string, unknown>
+  const dateTime = record.dateTimeObj
+  if (typeof dateTime === 'string') return dateTime.split('T')[0]
+  return String(record.data ?? record.value ?? '')
 }
 
 function createOperationId(): string {
@@ -351,11 +383,16 @@ function buildEmployeeRequestsInitData(data: Record<string, unknown>) {
       typeof tabs.employeeRequests === 'object'
     ? tabs.employeeRequests as Record<string, unknown>
     : {}
+  const accommodationOverview = tabs.accommodationOverview &&
+      typeof tabs.accommodationOverview === 'object'
+    ? tabs.accommodationOverview as Record<string, unknown>
+    : {}
   return {
     role: data.role ?? data.Role,
     employees: employeeRequests.employees ?? data.employees,
     flights: employeeRequests.flights ?? data.flights,
     worksites: shared.worksites ?? data.worksites,
+    accommodations: accommodationOverview.accommodations ?? data.accommodations,
   }
 }
 
@@ -926,6 +963,8 @@ function App() {
   const [columns, setColumns] = useState<ColumnDefinition[]>([])
   const [rows, setRows] = useState<EmployeeRow[]>([])
   const [worksites, setWorksites] = useState<string[]>([])
+  const [accommodations, setAccommodations] = useState<AccommodationRecord[] | null>(null)
+  const [accommodationDataError, setAccommodationDataError] = useState('')
   const [activeTab, setActiveTab] = useState<PageTab>('employee-requests')
   const [userRole, setUserRole] = useState<UserRole | null>(null)
   const [temporaryWorkers, setTemporaryWorkers] = useState<TemporaryWorkerRow[]>([])
@@ -1176,6 +1215,20 @@ function App() {
         setRowCount(0)
         setMessage('Employee data must include employees, worksites, and flights.')
         return
+      }
+
+      const accommodationValues = initData.accommodations
+      if (accommodationValues === undefined) {
+        setAccommodations(null)
+        setAccommodationDataError('The form did not include accommodation data.')
+      } else if (!Array.isArray(accommodationValues) ||
+        accommodationValues.some((accommodation) => !isRecord(accommodation))) {
+        console.error('[Employee Tabulator] accommodation data has an invalid shape')
+        setAccommodations(null)
+        setAccommodationDataError('Accommodation data could not be read from the form package.')
+      } else {
+        setAccommodations(accommodationValues)
+        setAccommodationDataError('')
       }
 
       role.current = receivedRole
@@ -1720,6 +1773,53 @@ function App() {
               ) : !flightCsvError ? (
                 <p className="worker-empty">Choose a CSV file to preview flight rows.</p>
               ) : null}
+            </div>
+          </div>
+        ) : activeTab === 'accommodation-overview' ? (
+          <div
+            id="accommodation-overview-panel"
+            role="tabpanel"
+            aria-labelledby="accommodation-overview-tab"
+          >
+            <div className="table-toolbar">
+              <div className="table-title">
+                <span className="section-index">04</span>
+                <h2>Accommodation Overview</h2>
+                {accommodations && (
+                  <span className="count-chip">{accommodations.length.toLocaleString()}</span>
+                )}
+              </div>
+            </div>
+            <div className="accommodation-placeholder">
+              <p className="worker-request-intro">
+                {activeTabDefinition?.description ?? 'Review accommodation information.'}
+              </p>
+              {accommodationDataError ? (
+                <p className="worker-empty" role="alert">{accommodationDataError}</p>
+              ) : accommodations === null ? (
+                <p className="worker-empty" role="status">Waiting for accommodation data from Laserfiche.</p>
+              ) : accommodations.length === 0 ? (
+                <p className="worker-empty" role="status">No accommodation records were returned.</p>
+              ) : (
+                <div className="flight-csv-table-wrap accommodation-table-wrap">
+                  <table className="flight-csv-table accommodation-table">
+                    <thead>
+                      <tr>{ACCOMMODATION_COLUMNS.map((column) => <th key={column.field}>{column.title}</th>)}</tr>
+                    </thead>
+                    <tbody>
+                      {accommodations.map((accommodation, index) => (
+                        <tr key={`${String(accommodation.UnitID ?? 'accommodation')}-${index}`}>
+                          {ACCOMMODATION_COLUMNS.map((column) => (
+                            <td key={column.field}>
+                              {displayAccommodationCell(accommodation[column.field])}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           </div>
         ) : activeTabDefinition?.category === 'accommodation' ? (
