@@ -40,10 +40,15 @@ type TemporaryWorkerRow = {
   Saved: boolean
 }
 
-type PageTab = 'employee-requests' | 'additional-workers'
+type PageTab = 'employee-requests' | 'additional-workers' | 'flight-entry'
 type PendingOperation =
   | { kind: 'save'; employeeRows: RequestRow[]; workerRowIds: string[] }
   | { kind: 'remove-worker'; workerRowId: string }
+
+type ParsedFlightCsv = {
+  headers: string[]
+  rows: string[][]
+}
 
 // Form fields, airline choices, and limits used across the request workflows.
 const FLIGHT_FIELDS = [
@@ -81,6 +86,62 @@ const NEW_WORKER_POSITION_OPTIONS = [
 ]
 const MAX_WORKERS_PER_ADD = 1000
 const LF_SANDBOX_ORIGIN = 'https://sandbox-forms.laserfiche.ca'
+
+function parseFlightCsv(text: string): ParsedFlightCsv {
+  const records: string[][] = []
+  let row: string[] = []
+  let field = ''
+  let inQuotes = false
+  const csv = text.replace(/^\uFEFF/, '')
+
+  for (let index = 0; index < csv.length; index += 1) {
+    const character = csv[index]
+    if (inQuotes) {
+      if (character === '"' && csv[index + 1] === '"') {
+        field += '"'
+        index += 1
+      } else if (character === '"') {
+        inQuotes = false
+      } else {
+        field += character
+      }
+    } else if (character === '"') {
+      if (field.length > 0) throw new Error('CSV contains a quote inside an unquoted field.')
+      inQuotes = true
+    } else if (character === ',') {
+      row.push(field)
+      field = ''
+    } else if (character === '\r' || character === '\n') {
+      row.push(field)
+      if (row.some((value) => value.trim())) records.push(row)
+      row = []
+      field = ''
+      if (character === '\r' && csv[index + 1] === '\n') index += 1
+    } else {
+      field += character
+    }
+  }
+
+  if (inQuotes) throw new Error('CSV has an unclosed quoted field.')
+  if (field.length > 0 || row.length > 0) {
+    row.push(field)
+    if (row.some((value) => value.trim())) records.push(row)
+  }
+  if (records.length === 0) throw new Error('CSV is empty or does not contain a header row.')
+
+  const [headerRecord, ...dataRecords] = records
+  const columnCount = Math.max(
+    headerRecord.length,
+    ...dataRecords.map((record) => record.length),
+  )
+  const headers = Array.from({ length: columnCount }, (_, index) =>
+    headerRecord[index]?.trim() || `Column ${index + 1}`,
+  )
+  const rows = dataRecords.map((record) =>
+    Array.from({ length: columnCount }, (_, index) => record[index] ?? ''),
+  )
+  return { headers, rows }
+}
 
 // Snapshots provide stable comparisons for flight-wide and per-request edits.
 function flightSnapshot(row: EmployeeRow): string {
@@ -708,7 +769,12 @@ function App() {
   const [rows, setRows] = useState<EmployeeRow[]>([])
   const [worksites, setWorksites] = useState<string[]>([])
   const [activeTab, setActiveTab] = useState<PageTab>('employee-requests')
+  const [userRole, setUserRole] = useState<UserRole | null>(null)
   const [temporaryWorkers, setTemporaryWorkers] = useState<TemporaryWorkerRow[]>([])
+  const [flightCsvFileName, setFlightCsvFileName] = useState('')
+  const [flightCsvHeaders, setFlightCsvHeaders] = useState<string[]>([])
+  const [flightCsvRows, setFlightCsvRows] = useState<string[][]>([])
+  const [flightCsvError, setFlightCsvError] = useState('')
   const [workerFarm, setWorkerFarm] = useState('')
   const [workerCount, setWorkerCount] = useState('1')
   const [workerError, setWorkerError] = useState('')
@@ -730,6 +796,29 @@ function App() {
   function setFormChangesAwaitingSubmission(value: boolean) {
     hasUnsubmittedFormChangesRef.current = value
     setHasUnsubmittedFormChanges(value)
+  }
+
+  async function loadFlightCsv(file: File) {
+    setFlightCsvFileName(file.name)
+    setFlightCsvHeaders([])
+    setFlightCsvRows([])
+    setFlightCsvError('')
+    try {
+      const parsed = parseFlightCsv(await file.text())
+      setFlightCsvHeaders(parsed.headers)
+      setFlightCsvRows(parsed.rows)
+    } catch (error) {
+      setFlightCsvError(
+        `Could not read ${file.name}: ${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
+  }
+
+  function clearFlightCsv() {
+    setFlightCsvFileName('')
+    setFlightCsvHeaders([])
+    setFlightCsvRows([])
+    setFlightCsvError('')
   }
 
   // Track changed rows and find or update every row sharing a flight number.
@@ -896,6 +985,11 @@ function App() {
       const receivedRole = payload.data?.Role
       if (receivedRole !== 'HR' && receivedRole !== 'Manager') {
         role.current = null
+        setUserRole(null)
+        setActiveTab((currentTab) =>
+          currentTab === 'flight-entry' ? 'employee-requests' : currentTab,
+        )
+        clearFlightCsv()
         setReady(false)
         setRowCount(0)
         setMessage('Employee data must include Role "HR" or "Manager".')
@@ -905,6 +999,12 @@ function App() {
       const flightRows = payload.data?.flights
       if (!Array.isArray(employeeRows) || !Array.isArray(worksiteValues) ||
         !Array.isArray(flightRows)) {
+        role.current = null
+        setUserRole(null)
+        setActiveTab((currentTab) =>
+          currentTab === 'flight-entry' ? 'employee-requests' : currentTab,
+        )
+        clearFlightCsv()
         setReady(false)
         setRowCount(0)
         setMessage('Employee data must include employees, worksites, and flights.')
@@ -912,6 +1012,13 @@ function App() {
       }
 
       role.current = receivedRole
+      setUserRole(receivedRole)
+      if (receivedRole !== 'HR') {
+        setActiveTab((currentTab) =>
+          currentTab === 'flight-entry' ? 'employee-requests' : currentTab,
+        )
+        clearFlightCsv()
+      }
       const worksites = [...new Set(worksiteValues.map((worksite) => {
         if (typeof worksite === 'string') return worksite
         if (!worksite || typeof worksite !== 'object') return ''
@@ -1249,11 +1356,11 @@ function App() {
           <h1>Employee Hiring and Flight Requests</h1>
           <p className="subheading">Track employee hiring and return requests, worksites, and flight details.</p>
         </div>
-        <div className="record-total"><strong>{activeTab === 'employee-requests' ? rowCount.toLocaleString() : temporaryWorkers.length.toLocaleString()}</strong><span>{activeTab === 'employee-requests' ? 'records' : 'requested workers'}</span></div>
+        <div className="record-total"><strong>{activeTab === 'employee-requests' ? rowCount.toLocaleString() : activeTab === 'additional-workers' ? temporaryWorkers.length.toLocaleString() : flightCsvRows.length.toLocaleString()}</strong><span>{activeTab === 'employee-requests' ? 'records' : activeTab === 'additional-workers' ? 'requested workers' : 'flight rows'}</span></div>
       </section>
 
-      {/* Switch between standard employee requests and additional-worker requests. */}
-      <nav className="page-tabs" role="tablist" aria-label="Request type">
+      {/* Switch between request workflows and the HR-only flight CSV demo. */}
+      <nav className="page-tabs" role="tablist" aria-label="Request tools">
         <button
           id="employee-requests-tab"
           className={`page-tab${activeTab === 'employee-requests' ? ' is-active' : ''}`}
@@ -1276,12 +1383,27 @@ function App() {
         >
           Additional workers
         </button>
+        {userRole === 'HR' && (
+          <button
+            id="flight-entry-tab"
+            className={`page-tab${activeTab === 'flight-entry' ? ' is-active' : ''}`}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'flight-entry'}
+            aria-controls="flight-entry-panel"
+            onClick={() => setActiveTab('flight-entry')}
+          >
+            Flight Entry
+          </button>
+        )}
       </nav>
 
       {/* Show the selected workflow and its corresponding request data. */}
       <section
         className="table-section"
-        aria-label={activeTab === 'employee-requests' ? 'Employee records' : 'Additional worker requests'}
+        aria-label={activeTab === 'employee-requests'
+          ? 'Employee records'
+          : activeTab === 'additional-workers' ? 'Additional worker requests' : 'Flight entry'}
       >
         {activeTab === 'employee-requests' ? (
           <div id="employee-requests-panel" role="tabpanel" aria-labelledby="employee-requests-tab">
@@ -1303,7 +1425,7 @@ function App() {
           <span>{changeCount ? `${changeCount} unsaved change${changeCount === 1 ? '' : 's'}` : 'No unsaved changes'}</span>
         </footer>
           </div>
-        ) : (
+        ) : activeTab === 'additional-workers' ? (
           <div id="additional-workers-panel" role="tabpanel" aria-labelledby="additional-workers-tab">
             {/* Controls and editable list for workers requested beyond current employees. */}
             <div className="table-toolbar">
@@ -1379,6 +1501,54 @@ function App() {
               <span><span className="footer-dot" /> {ready ? 'Additional requests are held until saved' : 'No data loaded'}</span>
               <span>{unsavedWorkerCount} pending, {temporaryWorkers.length - unsavedWorkerCount} saved</span>
             </footer>
+          </div>
+        ) : (
+          <div id="flight-entry-panel" role="tabpanel" aria-labelledby="flight-entry-tab">
+            <div className="table-toolbar">
+              <div className="table-title"><span className="section-index">03</span><h2>Flight Entry</h2><span className="count-chip">{flightCsvRows.length.toLocaleString()}</span></div>
+            </div>
+            <div className="flight-entry-panel">
+              <p className="worker-request-intro">Upload a worker flight CSV to preview its contents. This proof of concept parses the file locally in your browser and does not send or save the data.</p>
+              <label className="flight-csv-upload">
+                Worker flight CSV
+                <input
+                  type="file"
+                  accept=".csv,text/csv"
+                  aria-label="Upload worker flight CSV"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0]
+                    event.target.value = ''
+                    if (file) void loadFlightCsv(file)
+                  }}
+                />
+              </label>
+              {flightCsvFileName && !flightCsvError && (
+                <p className="flight-csv-status" aria-live="polite">
+                  {flightCsvFileName}: {flightCsvRows.length.toLocaleString()} flight row{flightCsvRows.length === 1 ? '' : 's'} parsed.
+                </p>
+              )}
+              {flightCsvError && <p className="form-error" role="alert">{flightCsvError}</p>}
+              {flightCsvHeaders.length > 0 ? (
+                <div className="flight-csv-table-wrap">
+                  <table className="flight-csv-table">
+                    <thead>
+                      <tr>{flightCsvHeaders.map((header, index) => <th key={index}>{header}</th>)}</tr>
+                    </thead>
+                    <tbody>
+                      {flightCsvRows.length > 0 ? flightCsvRows.map((csvRow, rowIndex) => (
+                        <tr key={rowIndex}>
+                          {csvRow.map((value, columnIndex) => <td key={columnIndex}>{value}</td>)}
+                        </tr>
+                      )) : (
+                        <tr><td colSpan={flightCsvHeaders.length}>No flight rows found in this CSV.</td></tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              ) : !flightCsvError ? (
+                <p className="worker-empty">Choose a CSV file to preview flight rows.</p>
+              ) : null}
+            </div>
           </div>
         )}
       </section>

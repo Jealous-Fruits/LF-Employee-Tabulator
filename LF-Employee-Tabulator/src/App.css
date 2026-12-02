@@ -145,7 +145,8 @@
 }
 
 #employee-requests-panel,
-#additional-workers-panel {
+#additional-workers-panel,
+#flight-entry-panel {
   height: 100%;
   min-height: 0;
   display: flex;
@@ -361,6 +362,78 @@
   overflow: auto;
   padding: 14px 18px;
   box-sizing: border-box;
+}
+
+.flight-entry-panel {
+  min-height: 0;
+  flex: 1 1 0;
+  overflow: auto;
+  padding: 14px 18px;
+  box-sizing: border-box;
+}
+
+.flight-csv-upload {
+  display: grid;
+  gap: 7px;
+  max-width: 420px;
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.flight-csv-upload input {
+  width: 100%;
+  min-height: 35px;
+  border: 1px solid #d5ded8;
+  border-radius: 2px;
+  padding: 6px 8px;
+  box-sizing: border-box;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+}
+
+.flight-csv-upload input:focus-visible {
+  outline: 2px solid var(--coral);
+  outline-offset: 2px;
+}
+
+.flight-csv-status {
+  margin: 12px 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.flight-csv-table-wrap {
+  max-height: 100%;
+  overflow: auto;
+  border: 1px solid var(--line);
+}
+
+.flight-csv-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
+.flight-csv-table th,
+.flight-csv-table td {
+  border-bottom: 1px solid #e8ece8;
+  padding: 8px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.flight-csv-table th {
+  position: sticky;
+  top: 0;
+  background: #f7f9f7;
+  color: #46554c;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
 }
 
 .worker-request-intro,
