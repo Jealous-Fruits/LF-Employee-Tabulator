@@ -9,12 +9,17 @@ type EmployeeRow = Record<string, unknown> & {
   __lfRowId: string
 }
 
+type UserRole = 'HR' | 'Manager'
+type SaveComponentKey = 'employeeRequests' | 'additionalWorkers'
+type SaveComponent = { requests: Record<string, unknown>[] }
+type SaveChanges = Record<SaveComponentKey, SaveComponent>
 type RequestChangeSet = {
   type: 'employee-request:save'
+  schemaVersion: 2
+  operationId: string
+  changes: SaveChanges
   requests: Record<string, unknown>[]
 }
-
-type UserRole = 'HR' | 'Manager'
 type RequestRow = EmployeeRow & {
   Request_Status: string
   Farm: string
@@ -42,8 +47,21 @@ type TemporaryWorkerRow = {
 
 type PageTab = 'employee-requests' | 'additional-workers' | 'flight-entry'
 type PendingOperation =
-  | { kind: 'save'; employeeRows: RequestRow[]; workerRowIds: string[] }
+  | {
+    kind: 'save'
+    operationId: string
+    employeeRows: RequestRow[]
+    workerRowIds: string[]
+  }
   | { kind: 'remove-worker'; workerRowId: string }
+
+type TabDefinition = {
+  id: PageTab
+  label: string
+  panelId: string
+  roles: readonly UserRole[]
+  saveComponent?: SaveComponentKey
+}
 
 type ParsedFlightCsv = {
   headers: string[]
@@ -86,6 +104,38 @@ const NEW_WORKER_POSITION_OPTIONS = [
 ]
 const MAX_WORKERS_PER_ADD = 1000
 const LF_SANDBOX_ORIGIN = 'https://sandbox-forms.laserfiche.ca'
+const TAB_DEFINITIONS: readonly TabDefinition[] = [
+  {
+    id: 'employee-requests',
+    label: 'Employee requests',
+    panelId: 'employee-requests-panel',
+    roles: ['HR', 'Manager'],
+    saveComponent: 'employeeRequests',
+  },
+  {
+    id: 'additional-workers',
+    label: 'Additional workers',
+    panelId: 'additional-workers-panel',
+    roles: ['HR', 'Manager'],
+    saveComponent: 'additionalWorkers',
+  },
+  {
+    id: 'flight-entry',
+    label: 'Flight Entry',
+    panelId: 'flight-entry-panel',
+    roles: ['HR'],
+  },
+]
+
+function buildVisibleTabs(role: UserRole | null): TabDefinition[] {
+  if (!role) return []
+  return TAB_DEFINITIONS.filter((tab) => tab.roles.includes(role))
+}
+
+function createOperationId(): string {
+  return globalThis.crypto?.randomUUID?.() ??
+    `save-${Date.now()}-${Math.random().toString(36).slice(2)}`
+}
 
 function parseFlightCsv(text: string): ParsedFlightCsv {
   const records: string[][] = []
@@ -243,6 +293,69 @@ function toRequestPayload(row: RequestRow): Record<string, unknown> {
     Flight_DateTime: dateTimeForLaser(row.Flight_Date, row.Flight_Time),
     PhoneNumber: row.PhoneNumber ?? '',
     Email: row.Email ?? '',
+  }
+}
+
+function buildEmployeeRequestsInitData(data: Record<string, unknown>) {
+  const tabs = data.tabs && typeof data.tabs === 'object'
+    ? data.tabs as Record<string, unknown>
+    : {}
+  const shared = data.shared && typeof data.shared === 'object'
+    ? data.shared as Record<string, unknown>
+    : {}
+  const employeeRequests = tabs.employeeRequests &&
+      typeof tabs.employeeRequests === 'object'
+    ? tabs.employeeRequests as Record<string, unknown>
+    : {}
+  return {
+    role: data.role ?? data.Role,
+    employees: employeeRequests.employees ?? data.employees,
+    flights: employeeRequests.flights ?? data.flights,
+    worksites: shared.worksites ?? data.worksites,
+  }
+}
+
+function buildAdditionalWorkerPayload(worker: TemporaryWorkerRow): Record<string, unknown> {
+  return {
+    Employee_Number: worker.Employee_Number,
+    FullName: worker.FullName,
+    Request_Status: 'Requested',
+    Farm: worker.Farm,
+    Workprogram: worker.Workprogram,
+    Referrer: worker.Referrer,
+    Position: worker.Position,
+    Preferred_Arrival_By: '',
+    Flight_Number: '',
+    Flight_Carrier: '',
+    Flight_Origin: '',
+    Flight_Destination: '',
+    Flight_DateTime: '',
+    PhoneNumber: worker.PhoneNumber,
+    Email: worker.Email,
+  }
+}
+
+function buildTabSaveChanges(
+  role: UserRole | null,
+  employeeRows: RequestRow[],
+  workers: TemporaryWorkerRow[],
+): SaveChanges {
+  const enabledComponents = new Set(
+    buildVisibleTabs(role)
+      .map((tab) => tab.saveComponent)
+      .filter((component): component is SaveComponentKey => Boolean(component)),
+  )
+  return {
+    employeeRequests: {
+      requests: enabledComponents.has('employeeRequests')
+        ? employeeRows.map(toRequestPayload)
+        : [],
+    },
+    additionalWorkers: {
+      requests: enabledComponents.has('additionalWorkers')
+        ? workers.map(buildAdditionalWorkerPayload)
+        : [],
+    },
   }
 }
 
@@ -757,6 +870,7 @@ function App() {
   const nextTemporaryEmployeeNumber = useRef(-1)
   const savingRef = useRef(false)
   const pendingOperation = useRef<PendingOperation | null>(null)
+  const retrySave = useRef<{ operationId: string; fingerprint: string } | null>(null)
   const pendingChangeCountRef = useRef(0)
   const hasUnsubmittedFormChangesRef = useRef(false)
   const role = useRef<UserRole | null>(null)
@@ -907,6 +1021,7 @@ function App() {
         if (event.source !== formWindow.current) return
         const operation = pendingOperation.current
         if (operation?.kind !== 'save') return
+        if (data.operationId && data.operationId !== operation.operationId) return
         setSavingState(false)
         for (const row of operation.employeeRows) {
           originalRows.current.set(row.__lfRowId, requestSnapshot(row))
@@ -919,6 +1034,7 @@ function App() {
           ),
         )
         pendingOperation.current = null
+        retrySave.current = null
         setChangeCount(updatedRows.current.size)
         setFormChangesAwaitingSubmission(true)
         setSaveNotice('Saved to the Laserfiche form, not submitted. Submit the form to finalize these changes.')
@@ -945,8 +1061,17 @@ function App() {
         if (event.source !== formWindow.current) return
         const operation = pendingOperation.current
         if (operation?.kind === 'save') {
+          if (data.operationId && data.operationId !== operation.operationId) return
+          const completedComponents = data.completedComponents &&
+              typeof data.completedComponents === 'object'
+            ? data.completedComponents as Record<string, number>
+            : {}
+
           for (const row of operation.employeeRows) {
             updatedRows.current.set(row.__lfRowId, row)
+          }
+          if (Object.values(completedComponents).some((count) => count > 0)) {
+            setFormChangesAwaitingSubmission(true)
           }
           setChangeCount(updatedRows.current.size)
         }
@@ -973,16 +1098,18 @@ function App() {
       if (!data || typeof data !== 'object' || data.type !== 'employee-tabulator:init') return
 
       const payload = data as {
-        data?: {
-          employees?: unknown
-          flights?: unknown
-          worksites?: unknown
-          Role?: unknown
-        }
+        schemaVersion?: unknown
+        data?: Record<string, unknown>
       }
+      if (payload.schemaVersion != null && payload.schemaVersion !== 2) {
+        setReady(false)
+        setMessage(`Unsupported employee data schema version: ${String(payload.schemaVersion)}.`)
+        return
+      }
+      const initData = buildEmployeeRequestsInitData(payload.data ?? {})
       // Validate and normalize the initial form payload before enabling the grid.
-      const employeeRows = payload.data?.employees
-      const receivedRole = payload.data?.Role
+      const employeeRows = initData.employees
+      const receivedRole = initData.role
       if (receivedRole !== 'HR' && receivedRole !== 'Manager') {
         role.current = null
         setUserRole(null)
@@ -995,8 +1122,8 @@ function App() {
         setMessage('Employee data must include Role "HR" or "Manager".')
         return
       }
-      const worksiteValues = payload.data?.worksites
-      const flightRows = payload.data?.flights
+      const worksiteValues = initData.worksites
+      const flightRows = initData.flights
       if (!Array.isArray(employeeRows) || !Array.isArray(worksiteValues) ||
         !Array.isArray(flightRows)) {
         role.current = null
@@ -1196,30 +1323,29 @@ function App() {
 
     const unsavedWorkers = temporaryWorkers.filter((worker) => !worker.Saved)
     const workerRowIds = unsavedWorkers.map((worker) => worker.__lfRowId)
+    const changes = buildTabSaveChanges(
+      role.current,
+      changedRows as RequestRow[],
+      unsavedWorkers,
+    )
+    const requests = [
+      ...changes.employeeRequests.requests,
+      ...changes.additionalWorkers.requests,
+    ]
+    if (requests.length === 0) return
+
+    const fingerprint = JSON.stringify(changes)
+    const operationId = retrySave.current?.fingerprint === fingerprint
+      ? retrySave.current.operationId
+      : createOperationId()
+    retrySave.current = { operationId, fingerprint }
     const payload: RequestChangeSet = {
       type: 'employee-request:save',
-      requests: [
-        ...(changedRows as RequestRow[]).map(toRequestPayload),
-        ...unsavedWorkers.map((worker) => ({
-          Employee_Number: worker.Employee_Number,
-          FullName: worker.FullName,
-          Request_Status: 'Requested',
-          Farm: worker.Farm,
-          Workprogram: worker.Workprogram,
-          Referrer: worker.Referrer,
-          Position: worker.Position,
-          Preferred_Arrival_By: '',
-          Flight_Number: '',
-          Flight_Carrier: '',
-          Flight_Origin: '',
-          Flight_Destination: '',
-          Flight_DateTime: '',
-          PhoneNumber: worker.PhoneNumber,
-          Email: worker.Email,
-        })),
-      ],
+      schemaVersion: 2,
+      operationId,
+      changes,
+      requests,
     }
-    if (payload.requests.length === 0) return
 
     if (!formWindow.current) {
       setSaveNotice('The Laserfiche form connection is not ready. Reload the form and try again.')
@@ -1228,6 +1354,7 @@ function App() {
 
     pendingOperation.current = {
       kind: 'save',
+      operationId,
       employeeRows: changedRows as RequestRow[],
       workerRowIds,
     }
@@ -1346,6 +1473,8 @@ function App() {
     return () => window.removeEventListener('beforeunload', handleBeforeUnload)
   }, [shouldWarnBeforeUnload])
 
+  const visibleTabs = ready ? buildVisibleTabs(userRole) : []
+
   // Render the request heading, workflow tabs, active panel, and shared save controls.
   return (
     <main className="workspace">
@@ -1359,44 +1488,25 @@ function App() {
         <div className="record-total"><strong>{activeTab === 'employee-requests' ? rowCount.toLocaleString() : activeTab === 'additional-workers' ? temporaryWorkers.length.toLocaleString() : flightCsvRows.length.toLocaleString()}</strong><span>{activeTab === 'employee-requests' ? 'records' : activeTab === 'additional-workers' ? 'requested workers' : 'flight rows'}</span></div>
       </section>
 
-      {/* Switch between request workflows and the HR-only flight CSV demo. */}
-      <nav className="page-tabs" role="tablist" aria-label="Request tools">
-        <button
-          id="employee-requests-tab"
-          className={`page-tab${activeTab === 'employee-requests' ? ' is-active' : ''}`}
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'employee-requests'}
-          aria-controls="employee-requests-panel"
-          onClick={() => setActiveTab('employee-requests')}
-        >
-          Employee requests
-        </button>
-        <button
-          id="additional-workers-tab"
-          className={`page-tab${activeTab === 'additional-workers' ? ' is-active' : ''}`}
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'additional-workers'}
-          aria-controls="additional-workers-panel"
-          onClick={() => setActiveTab('additional-workers')}
-        >
-          Additional workers
-        </button>
-        {userRole === 'HR' && (
-          <button
-            id="flight-entry-tab"
-            className={`page-tab${activeTab === 'flight-entry' ? ' is-active' : ''}`}
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'flight-entry'}
-            aria-controls="flight-entry-panel"
-            onClick={() => setActiveTab('flight-entry')}
-          >
-            Flight Entry
-          </button>
-        )}
-      </nav>
+      {/* Show role-permitted tabs after the initial data package is validated. */}
+      {visibleTabs.length > 0 && (
+        <nav className="page-tabs" role="tablist" aria-label="Request tools">
+          {visibleTabs.map((tab) => (
+            <button
+              key={tab.id}
+              id={`${tab.id}-tab`}
+              className={`page-tab${activeTab === tab.id ? ' is-active' : ''}`}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === tab.id}
+              aria-controls={tab.panelId}
+              onClick={() => setActiveTab(tab.id)}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </nav>
+      )}
 
       {/* Show the selected workflow and its corresponding request data. */}
       <section

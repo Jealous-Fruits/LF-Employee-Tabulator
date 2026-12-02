@@ -43,6 +43,34 @@ const FIELD_IDS = Object.freeze({
   },
 });
 
+const MESSAGE_SCHEMA_VERSION = 2;
+const DATA_COMPONENTS = Object.freeze({
+  employeeTable: { valueFieldId: FIELD_IDS.employeeTable, readyFieldId: FIELD_IDS.employeeTableReady },
+  employeePii: { valueFieldId: FIELD_IDS.employeePii, readyFieldId: FIELD_IDS.employeePiiReady },
+  employeeWorkprograms: { valueFieldId: FIELD_IDS.employeeWorkprograms, readyFieldId: FIELD_IDS.employeeWorkprogramsReady },
+  flightTable: {
+    valueFieldIds: [
+      FIELD_IDS.flight.employeeNumber,
+      FIELD_IDS.flight.number,
+      FIELD_IDS.flight.carrier,
+      FIELD_IDS.flight.origin,
+      FIELD_IDS.flight.destination,
+      FIELD_IDS.flight.date,
+      FIELD_IDS.request.flightStatus,
+      FIELD_IDS.request.flightFarm,
+      FIELD_IDS.request.requestedArrival,
+    ],
+    readyFieldId: FIELD_IDS.flight.number,
+  },
+  worksites: { valueFieldId: FIELD_IDS.request.farmTable, readyFieldId: FIELD_IDS.request.farmTable },
+  role: { valueFieldId: FIELD_IDS.request.role, readyFieldId: FIELD_IDS.request.role },
+});
+const TAB_DEFINITIONS = Object.freeze({
+  employeeRequests: { roles: ["HR", "Manager"], saveEnabled: true },
+  additionalWorkers: { roles: ["HR", "Manager"], saveEnabled: true },
+  flightEntry: { roles: ["HR"], saveEnabled: false },
+});
+
 function debounce(func, delay = 500) {
   let timeoutId;
 
@@ -104,17 +132,15 @@ const SUBMIT_STATUS_FIELD = Object.freeze({ variableName: "Submit_Status" });
 const SAVE_SUMMARY_FIELD = Object.freeze({ fieldId: 122 });
 let tabulatorWindow = null;
 let helloTimer = null;
-let employeeTableReady = false;
-let employeePiiReady = false;
-let employeeWorkprogramsReady = false;
-let flightLookupReady = false;
-let farmTableReady = false;
 let roleReady = false;
 let initialDataSent = false;
 let helloScanLogged = false;
 let saveInProgress = false;
 let submissionBlocked = false;
 let pendingReviewRequests = [];
+let legacySaveSequence = 0;
+const receivedDataComponents = new Set();
+const completedSaveOperations = new Map();
 
 function isSubmitStatusTrue() {
   const fieldValue = LFForm.getFieldValues(SUBMIT_STATUS_FIELD);
@@ -273,7 +299,6 @@ function normalizeEmployeeNumber(value) {
 
 function readEmployeePiiRows() {
   const rawValues = LFForm.getFieldValues({ fieldId: FIELD_IDS.employeePii });
-  console.info("[LF bridge] raw Employee PII table values", rawValues);
   const rows = toTabulatorData(rawValues).rows;
   return rows.map((row) => ({
     Employee_Number: tableValue(row, [
@@ -297,7 +322,6 @@ function readEmployeeWorkprogramRows() {
   const rawValues = LFForm.getFieldValues({
     fieldId: FIELD_IDS.employeeWorkprograms,
   });
-  console.info("[LF bridge] raw Employee Workprograms table values", rawValues);
   const rows = toTabulatorData(rawValues).rows;
   return rows.map((row) => ({
     Employee_Number: tableValue(row, [
@@ -316,12 +340,14 @@ function readEmployeeWorkprogramRows() {
   }));
 }
 
-function joinEmployeeDetails(employees) {
+function joinEmployeeDetails(employees, includeBirthdate) {
   const birthdatesByEmployee = new Map();
-  for (const row of readEmployeePiiRows()) {
-    const employeeNumber = normalizeEmployeeNumber(row.Employee_Number);
-    if (employeeNumber) {
-      birthdatesByEmployee.set(employeeNumber, row.Birthdate);
+  if (includeBirthdate) {
+    for (const row of readEmployeePiiRows()) {
+      const employeeNumber = normalizeEmployeeNumber(row.Employee_Number);
+      if (employeeNumber) {
+        birthdatesByEmployee.set(employeeNumber, row.Birthdate);
+      }
     }
   }
 
@@ -336,8 +362,10 @@ function joinEmployeeDetails(employees) {
     const employeeNumber = normalizeEmployeeNumber(employee.Employee_Number);
     return {
       ...employee,
-      Birthdate: birthdatesByEmployee.get(employeeNumber) ?? "",
       Workprogram: workprogramsByEmployee.get(employeeNumber) ?? "",
+      ...(includeBirthdate
+        ? { Birthdate: birthdatesByEmployee.get(employeeNumber) ?? "" }
+        : {}),
     };
   });
 }
@@ -354,7 +382,7 @@ function readUserRole() {
   return String(value ?? "").trim();
 }
 
-function buildEmployeeRequestPayload() {
+function buildSharedData() {
   const farmValues = LFForm.getFieldValues({
     fieldId: FIELD_IDS.request.farmTable,
   });
@@ -377,45 +405,102 @@ function buildEmployeeRequestPayload() {
     ),
   ];
 
-  const employees = joinEmployeeDetails(readEmployeeRows());
+  return { worksites };
+}
+
+function buildEmployeeRequestsTabData(role) {
+  const employees = joinEmployeeDetails(readEmployeeRows(), role === "HR");
+  return {
+    employees,
+    flights: readFlightRows(),
+  };
+}
+
+function buildAdditionalWorkersTabData() {
+  return {};
+}
+
+function buildFlightEntryTabData() {
+  return {};
+}
+
+function buildTabsData(role) {
+  const tabs = {
+    employeeRequests: buildEmployeeRequestsTabData(role),
+    additionalWorkers: buildAdditionalWorkersTabData(),
+  };
+  if (role === "HR") {
+    tabs.flightEntry = buildFlightEntryTabData();
+  }
+  return tabs;
+}
+
+function buildInitialDataPackage(role) {
+  const shared = buildSharedData();
+  const tabs = buildTabsData(role);
+  const employeeRequests = tabs.employeeRequests;
   return {
     type: "employee-tabulator:init",
+    schemaVersion: MESSAGE_SCHEMA_VERSION,
     data: {
-      Role: readUserRole(),
-      employees,
-      worksites,
-      flights: readFlightRows(),
+      role,
+      shared,
+      tabs,
+      // Keep these aliases while the iframe and form script are deployed separately.
+      Role: role,
+      employees: employeeRequests.employees,
+      worksites: shared.worksites,
+      flights: employeeRequests.flights,
     },
   };
 }
 
-function sendDataToTabulator() {
-  if (
-    !tabulatorWindow ||
-    !employeeTableReady ||
-    !employeePiiReady ||
-    !employeeWorkprogramsReady ||
-    !flightLookupReady ||
-    !farmTableReady ||
-    initialDataSent
-  ) {
-    return;
-  }
+function requiredDataComponents(role) {
+  return Object.entries(DATA_COMPONENTS)
+    .filter(([name]) => name !== "employeePii" || role === "HR")
+    .map(([name]) => ({ name, ...DATA_COMPONENTS[name] }));
+}
 
-  const payload = buildEmployeeRequestPayload();
-  if (!payload.data.Role && !roleReady) return;
-  tabulatorWindow.postMessage(payload, TABULATOR_ORIGIN);
-  initialDataSent = true;
-  console.info(
-    "[LF bridge] joined employee records sent to table (first 5)",
-    payload.data.employees.slice(0, 5),
-  );
-  console.info("[LF bridge] unified init sent", {
-    employees: payload.data.employees.length,
-    worksites: payload.data.worksites.length,
-    flights: payload.data.flights.length,
+function markDataComponentReceived(name) {
+  if (receivedDataComponents.has(name)) return;
+  receivedDataComponents.add(name);
+  console.info("[LF bridge] received data component", {
+    component: name,
+    ...DATA_COMPONENTS[name],
   });
 }
+
+function sendDataToTabulator() {
+  if (!tabulatorWindow || initialDataSent) return;
+  const role = readUserRole();
+  if (role) markDataComponentReceived("role");
+  if (!role && !roleReady) return;
+
+  const requiredNames = requiredDataComponents(role).map(({ name }) => name);
+  if (requiredNames.some((name) => !receivedDataComponents.has(name))) return;
+
+  const payload = buildInitialDataPackage(role);
+  tabulatorWindow.postMessage(payload, TABULATOR_ORIGIN);
+  initialDataSent = true;
+  console.info("[LF bridge] initial data package sent", {
+    components: Object.keys(payload.data.tabs),
+    employeeCount: payload.data.employees.length,
+    worksiteCount: payload.data.worksites.length,
+    flightCount: payload.data.flights.length,
+  });
+}
+
+const startupRole = readUserRole();
+console.info("[LF bridge] required data components", {
+  role: startupRole || "pending",
+  components: startupRole
+    ? requiredDataComponents(startupRole)
+    : {
+      HR: requiredDataComponents("HR"),
+      Manager: requiredDataComponents("Manager"),
+    },
+});
+if (startupRole) markDataComponentReceived("role");
 
 function requestTextOrDefault(value, fallback) {
   const text = String(value ?? "").trim();
@@ -553,6 +638,91 @@ async function setOutputFieldValue(fieldName, fieldId, index, value) {
   }
 }
 
+function normalizeSaveComponents(message) {
+  const role = readUserRole();
+  if (role !== "HR" && role !== "Manager") {
+    throw new Error("Cannot save requests without a recognized user role.");
+  }
+  if (
+    message.schemaVersion != null &&
+    message.schemaVersion !== MESSAGE_SCHEMA_VERSION
+  ) {
+    throw new Error(`Unsupported save schema version: ${message.schemaVersion}.`);
+  }
+
+  if (message.changes && typeof message.changes === "object") {
+    const allowedComponents = Object.entries(TAB_DEFINITIONS)
+      .filter(([, definition]) =>
+        definition.saveEnabled && definition.roles.includes(role),
+      )
+      .map(([name]) => name);
+    const unknownComponents = Object.keys(message.changes)
+      .filter((name) => !allowedComponents.includes(name));
+    if (unknownComponents.length) {
+      throw new Error(
+        `Save contains unavailable component(s): ${unknownComponents.join(", ")}.`,
+      );
+    }
+
+    const changes = {};
+    for (const name of allowedComponents) {
+      const component = message.changes[name] ?? { requests: [] };
+      if (!component || typeof component !== "object" ||
+        !Array.isArray(component.requests)) {
+        throw new Error(`Save component "${name}" must contain a requests array.`);
+      }
+      changes[name] = {
+        requests: component.requests.map((request) => {
+          if (!request || typeof request !== "object" || Array.isArray(request)) {
+            throw new Error(`Save component "${name}" contains an invalid request.`);
+          }
+          return { ...request };
+        }),
+      };
+    }
+
+    return { role, changes };
+  }
+
+  if (Array.isArray(message.requests)) {
+    const changes = {
+      employeeRequests: { requests: [] },
+      additionalWorkers: { requests: [] },
+    };
+    for (const request of message.requests) {
+      if (!request || typeof request !== "object" || Array.isArray(request)) {
+        throw new Error("Legacy save contains an invalid request.");
+      }
+      const component = Number(request.Employee_Number) < 0
+        ? "additionalWorkers"
+        : "employeeRequests";
+      changes[component].requests.push({ ...request });
+    }
+    return { role, changes };
+  }
+
+  throw new Error("Save message must contain tab-keyed changes or legacy requests.");
+}
+
+function getSaveOperation(operationId, changes) {
+  const fingerprint = JSON.stringify(changes);
+  const existing = completedSaveOperations.get(operationId);
+  if (existing) {
+    if (existing.fingerprint !== fingerprint) {
+      throw new Error("A save operation ID cannot be reused with different changes.");
+    }
+    return existing;
+  }
+
+  const operation = {
+    fingerprint,
+    completedComponents: new Map(),
+    result: null,
+  };
+  completedSaveOperations.set(operationId, operation);
+  return operation;
+}
+
 async function appendEmployeeRequestsToOutputTable(requests) {
   if (requests.length === 0) return 0;
 
@@ -666,12 +836,62 @@ async function appendEmployeeRequestsToOutputTable(requests) {
   }
 
   const writeResults = await Promise.allSettled(fieldWrites);
-  const failedWrite = writeResults.find(
-    (result) => result.status === "rejected",
-  );
-  if (failedWrite) throw failedWrite.reason;
+  const failedWrite = writeResults.find((result) => result.status === "rejected");
+  if (failedWrite) {
+    const rollbackFailures = [];
+    for (let index = firstIndex + requests.length - 1; index >= firstIndex; index--) {
+      try {
+        await LFForm.deleteRow(
+          { fieldId: FIELD_IDS.request.outputTable },
+          index,
+        );
+      } catch (error) {
+        rollbackFailures.push({ index, error });
+      }
+    }
+    if (rollbackFailures.length) {
+      console.error("[LF bridge] failed to roll back incomplete output rows", {
+        firstIndex,
+        rowCount: requests.length,
+        rollbackFailures,
+      });
+      throw new AggregateError(
+        [failedWrite.reason, ...rollbackFailures.map(({ error }) => error)],
+        "Output writes failed and incomplete rows could not be fully removed.",
+      );
+    }
+    throw failedWrite.reason;
+  }
 
   return requests.length;
+}
+
+async function writeSaveComponents(changes, operation) {
+  const componentResults = {};
+  for (const [component, data] of Object.entries(changes)) {
+    if (operation.completedComponents.has(component)) {
+      componentResults[component] = operation.completedComponents.get(component);
+      continue;
+    }
+
+    const rowsSaved = data.requests.length
+      ? await appendEmployeeRequestsToOutputTable(data.requests)
+      : 0;
+    if (rowsSaved > 0) {
+      operation.completedComponents.set(component, rowsSaved);
+    }
+    componentResults[component] = rowsSaved;
+    pendingReviewRequests = pendingReviewRequests.concat(data.requests);
+    if (rowsSaved > 0) {
+      console.info("[LF bridge] save component written to the form", {
+        component,
+        rowsSaved,
+      });
+    } else {
+      console.info("[LF bridge] save component has no rows to write", { component });
+    }
+  }
+  return componentResults;
 }
 
 async function removeTemporaryWorkerRows(employeeNumbers) {
@@ -742,7 +962,8 @@ window.addEventListener("message", (event) => {
 
 window.addEventListener("message", async (event) => {
   const isSaveRequest = event.data?.type === "employee-request:save" &&
-    Array.isArray(event.data.requests);
+    (Array.isArray(event.data.requests) ||
+      (event.data.changes && typeof event.data.changes === "object"));
   const isWorkerRemoval = event.data?.type ===
     "employee-request:remove-temporary-workers" &&
     Array.isArray(event.data.employeeNumbers);
@@ -759,6 +980,7 @@ window.addEventListener("message", async (event) => {
     event.source.postMessage(
       {
         type: "employee-request:save-error",
+        operationId: event.data.operationId,
         message: "An employee request save is already in progress.",
       },
       TABULATOR_ORIGIN,
@@ -768,8 +990,32 @@ window.addEventListener("message", async (event) => {
 
   saveInProgress = true;
   submissionBlocked = true;
+  let saveOperationId = null;
+  let saveOperation = null;
 
   try {
+    let normalizedSave = null;
+    if (!isWorkerRemoval) {
+      normalizedSave = normalizeSaveComponents(event.data);
+      saveOperationId = typeof event.data.operationId === "string" &&
+          event.data.operationId.trim()
+        ? event.data.operationId.trim()
+        : `legacy-${Date.now()}-${++legacySaveSequence}`;
+      saveOperation = getSaveOperation(
+        saveOperationId,
+        normalizedSave.changes,
+      );
+      console.info("[LF bridge] save bundle received", {
+        operationId: saveOperationId,
+        components: Object.keys(normalizedSave.changes),
+      });
+      if (saveOperation.result) {
+        submissionBlocked = false;
+        event.source.postMessage(saveOperation.result, TABULATOR_ORIGIN);
+        return;
+      }
+    }
+
     await writeSaveSummary(
       isWorkerRemoval
         ? "<p>Removing saved worker request. Please wait...</p>"
@@ -790,19 +1036,22 @@ window.addEventListener("message", async (event) => {
       return;
     }
 
-    const requestsToSave = event.data.requests.map((request) =>
-      request && typeof request === "object" ? { ...request } : {},
+    const componentResults = await writeSaveComponents(
+      normalizedSave.changes,
+      saveOperation,
     );
-    const rowsSaved = await appendEmployeeRequestsToOutputTable(requestsToSave);
-    pendingReviewRequests = pendingReviewRequests.concat(requestsToSave);
+    const rowsSaved = Object.values(componentResults)
+      .reduce((total, componentRows) => total + componentRows, 0);
     await writeSaveSummary(buildSaveSummary(pendingReviewRequests));
     await setSubmissionStatus(true);
     submissionBlocked = false;
-    console.info("[LF bridge] employee requests saved", { rowsSaved });
-    event.source.postMessage(
-      { type: "employee-request:saved", rowsSaved },
-      TABULATOR_ORIGIN,
-    );
+    saveOperation.result = {
+      type: "employee-request:saved",
+      operationId: saveOperationId,
+      rowsSaved,
+      components: componentResults,
+    };
+    event.source.postMessage(saveOperation.result, TABULATOR_ORIGIN);
   } catch (error) {
     console.error("[LF bridge] could not save employee requests", error);
     try {
@@ -815,6 +1064,10 @@ window.addEventListener("message", async (event) => {
     event.source.postMessage(
       {
         type: "employee-request:save-error",
+        operationId: saveOperationId,
+        completedComponents: saveOperation
+          ? Object.fromEntries(saveOperation.completedComponents)
+          : {},
         message: error instanceof Error ? error.message : String(error),
       },
       TABULATOR_ORIGIN,
@@ -864,10 +1117,7 @@ helloTimer = setInterval(() => {
 
 LFForm.onFieldChange(
   () => {
-    if (!employeeTableReady) {
-      console.info("[LF bridge] employee table ready");
-    }
-    employeeTableReady = true;
+    markDataComponentReceived("employeeTable");
     sendDataToTabulator();
   },
   { fieldId: FIELD_IDS.employeeTableReady },
@@ -875,10 +1125,7 @@ LFForm.onFieldChange(
 
 LFForm.onFieldChange(
   () => {
-    if (!employeePiiReady) {
-      console.info("[LF bridge] employee PII lookup ready");
-    }
-    employeePiiReady = true;
+    markDataComponentReceived("employeePii");
     sendDataToTabulator();
   },
   { fieldId: FIELD_IDS.employeePiiReady },
@@ -886,10 +1133,7 @@ LFForm.onFieldChange(
 
 LFForm.onFieldChange(
   () => {
-    if (!employeeWorkprogramsReady) {
-      console.info("[LF bridge] employee workprogram lookup ready");
-    }
-    employeeWorkprogramsReady = true;
+    markDataComponentReceived("employeeWorkprograms");
     sendDataToTabulator();
   },
   { fieldId: FIELD_IDS.employeeWorkprogramsReady },
@@ -897,10 +1141,7 @@ LFForm.onFieldChange(
 
 LFForm.onFieldChange(
   () => {
-    if (!flightLookupReady) {
-      console.info("[LF bridge] flight lookup ready");
-    }
-    flightLookupReady = true;
+    markDataComponentReceived("flightTable");
     sendDataToTabulator();
   },
   { fieldId: FIELD_IDS.flight.number },
@@ -908,10 +1149,7 @@ LFForm.onFieldChange(
 
 LFForm.onFieldChange(
   () => {
-    if (!farmTableReady) {
-      console.info("[LF bridge] farm table ready");
-    }
-    farmTableReady = true;
+    markDataComponentReceived("worksites");
     sendDataToTabulator();
   },
   { fieldId: FIELD_IDS.request.farmTable },
@@ -920,6 +1158,7 @@ LFForm.onFieldChange(
 LFForm.onFieldChange(
   () => {
     roleReady = true;
+    markDataComponentReceived("role");
     sendDataToTabulator();
   },
   { fieldId: FIELD_IDS.request.role },

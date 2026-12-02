@@ -29,7 +29,7 @@ The Current Status and Request Status header filters are dropdowns. The Farm fil
 
 The **Additional workers** tab allows any user to request a quantity of workers for a selected farm (up to 1,000 per add action), with optional name, Work Program, Referrer, Position, phone number, and email per worker. Work Program choices are `Canadian`, `LMIA`, `(AG-GUAT)`, `(AG-JAM)`, `(AG-MEX)`, `(AG-OTHER)`, `(SAWP-JAM)`, and `(SAWP-MEX)`; Position choices are `Tractor Operator`, `Field Hand`, `Plant Worker`, and `Forklift Operator`. Add another batch after selecting a different farm to make a multi-farm request. Each generated worker receives a unique negative employee number for routing as a temporary worker within the current page session. These rows are sent through the save message with Request Status `Requested`; flight and preferred-date fields remain blank/default. The selected Work Program and Referrer are written to output-table fields `132` and `133`; Position is included in the message to the form but is not yet written to an output-table field. Saved worker rows stay visible and can be removed before submitting the form; removal deletes the matching temporary-worker row from output table `71`. This removal control applies only to additional-worker requests; saved employee request rows cannot currently be removed from the page.
 
-The HR-only **Flight Entry** demo tab accepts a worker-flight CSV and displays the parsed values in a table using the first row as headers. Parsing happens locally in the browser; this proof of concept does not upload, join, or save the CSV data.
+The HR-only **Flight Entry** demo tab accepts a worker-flight CSV and displays the parsed values in a table using the first row as headers. Parsing happens locally in the browser; this proof of concept does not upload, join, or save the CSV data. Tabs remain hidden until the initial data package has been received and validated.
 
 Only `HR` and `Manager` are recognized roles. An absent or unknown role leaves the grid read-only and displays an error. Available transitions are:
 
@@ -50,41 +50,38 @@ The employee grid labels the employee's existing status as **Status** and the re
 
 The hosted iframe is already embedded in the form. The LFForm sandbox sends `employee-tabulator:hello` to child frames using the exact hosted origin as `targetOrigin`, retrying for up to 60 seconds. The hosted page accepts messages only from `https://sandbox-forms.laserfiche.ca`, replies to the hello sender with `employee-tabulator:ready`, then accepts init and save acknowledgements only from that same sandbox window. Messages back to Laserfiche target the sandbox origin; the page does not use `window.parent` as the data channel.
 
-The page receives one `employee-tabulator:init` payload:
+The page receives one versioned `employee-tabulator:init` payload. Tab data is built by named form-side functions after the required table-ready signals arrive. The legacy top-level aliases are retained temporarily so the page and form script can be deployed separately:
 
 ```js
 {
   type: "employee-tabulator:init",
+  schemaVersion: 2,
   data: {
-    Role: "HR",
-    employees: [
-      { Employee_Number: "4790", FullName: "Diaz Rodriguez, Camila", Status: "Active" },
-    ],
-    worksites: ["North Farm", "South Farm"],
-    flights: [
-      {
-        Employee_Number: "4790",
-        Request_Status: "Requested",
-        Farm: "North Farm",
-        Requested_Arrival: { dateStr: "2026-10-20" },
-        Flight_Number: "AC123",
-        Flight_Carrier: "Air Canada",
-        Flight_Origin: "YVR",
-        Flight_Destination: "YYZ",
-        Flight_Date: { dateStr: "2026-10-18", timeStr: "08:30:00 AM" },
+    role: "HR",
+    shared: { worksites: ["North Farm", "South Farm"] },
+    tabs: {
+      employeeRequests: {
+        employees: [{ Employee_Number: "4790", FullName: "Diaz Rodriguez, Camila", Status: "Active" }],
+        flights: [{ Employee_Number: "4790", Request_Status: "Requested", Farm: "North Farm", Flight_Number: "AC123" }],
       },
-    ],
+      additionalWorkers: {},
+      flightEntry: {},
+    },
+    Role: "HR",
+    employees: [{ Employee_Number: "4790", FullName: "Diaz Rodriguez, Camila", Status: "Active" }],
+    worksites: ["North Farm", "South Farm"],
+    flights: [{ Employee_Number: "4790", Request_Status: "Requested", Farm: "North Farm", Flight_Number: "AC123" }],
   },
 }
 ```
 
-Employee records are joined by employee number with field `123` and field `124`, after both lookup-done signals have fired. Each employee includes `Birthdate` (the source DateTime value or blank) and `Workprogram` (the source value or blank). When the initial packet is built, the form script logs the raw values returned from both source tables and up to five joined employee records in the browser console for verification. The raw PII table includes birthdates and employee numbers; treat the console output as sensitive.
+The required data components are employee table `93` (ready signal `97`), employee PII `123` (ready signal `128`, HR only), employee Work Programs `124` (ready signal `129`), flight fields `100`-`109` (lookup-ready field `101`), worksites `112`, and role `110`. The form logs the required component names/field IDs at startup and a component-ready message as each signal arrives. It does not log the row contents. Employee records are joined by employee number; `Workprogram` is included for both roles, while `Birthdate` is read and included only for HR. The package builder omits tabs the current role cannot access.
 
 Autocomplete suggestions include flights with a future date and flights today only when their time is still ahead; past or undated flights are not suggested. Existing flight data remains available for lookup if a number is entered manually. Selecting an existing flight number fills its carrier, route, and date/time; entering a new number clears those details for manual entry. Date/time values use the LFForm DateTime shape `{ dateStr, timeStr? }`.
 
 The Airline column is a dropdown with Air Canada, WestJet, Porter Airlines, Air Transat, Flair Airlines, and Canadian North. Existing carrier values outside this list are preserved until changed.
 
-**Save all changes** saves pending employee edits and unsaved additional-worker requests together, regardless of which tab is open. The page sends one `{ type: "employee-request:save", requests: [...] }` message. Each changed row includes employee number, request status, farm, preferred date, flight number, carrier, origin, destination, and combined flight date/time. The form appends these rows to output table field `71` using:
+**Save all changes** saves pending employee edits and unsaved additional-worker requests together, regardless of which tab is open. The page sends one versioned `{ type: "employee-request:save", schemaVersion: 2, operationId, changes }` message. Its `changes` object has separate `employeeRequests` and `additionalWorkers` keys, each containing a `requests` array. The flat `requests` alias is temporarily included for compatibility with the older form script. Flight Entry remains a local-only demo and is not included in Save. The form validates each component against the user role, writes the sections separately, and logs only the component keys and row counts—not row contents. On failure it reports completed components; rows from a failed component are removed where possible. Retrying the same bundle reuses its operation ID, skips already-written components, and retries finalization without duplicating rows.
 
 | Output column | Field ID |
 | --- | ---: |
