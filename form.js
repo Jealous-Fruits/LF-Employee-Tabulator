@@ -6,6 +6,10 @@ const FIELD_IDS = Object.freeze({
   employeeWorkprograms: 124,
   employeeWorkprogramsReady: 129,
   accommodations: 134,
+  accommodationsReady: 147,
+  rollCallTable: 148,
+  rollCallUnitId: 149,
+  sectionsActioned: 150,
   flight: {
     employeeNumber: 100,
     number: 101,
@@ -45,11 +49,19 @@ const FIELD_IDS = Object.freeze({
 });
 
 const MESSAGE_SCHEMA_VERSION = 2;
+const SECTION_ACTIONED_OPTIONS = [
+  "Rehire",
+  "Flight",
+  "RollCall",
+  "WorkerAccommodation",
+  "Reservation",
+  "AccommodationManagement",
+];
 const DATA_COMPONENTS = Object.freeze({
   employeeTable: { valueFieldId: FIELD_IDS.employeeTable, readyFieldId: FIELD_IDS.employeeTableReady },
   employeePii: { valueFieldId: FIELD_IDS.employeePii, readyFieldId: FIELD_IDS.employeePiiReady },
   employeeWorkprograms: { valueFieldId: FIELD_IDS.employeeWorkprograms, readyFieldId: FIELD_IDS.employeeWorkprogramsReady },
-  accommodations: { valueFieldId: FIELD_IDS.accommodations, readyFieldId: FIELD_IDS.accommodations },
+  accommodations: { valueFieldId: FIELD_IDS.accommodations, readyFieldId: FIELD_IDS.accommodationsReady },
   flightTable: {
     valueFieldIds: [
       FIELD_IDS.flight.employeeNumber,
@@ -70,6 +82,8 @@ const DATA_COMPONENTS = Object.freeze({
 const TAB_DEFINITIONS = Object.freeze({
   employeeRequests: { roles: ["HR", "Manager"], saveEnabled: true },
   additionalWorkers: { roles: ["HR", "Manager"], saveEnabled: true },
+  accommodationManagement: { roles: ["HR"], saveEnabled: true },
+  rollCallAccommodations: { roles: ["HR", "Manager"], saveEnabled: true },
   flightEntry: { roles: ["HR"], saveEnabled: false },
   accommodationOverview: { roles: ["HR", "Manager"], saveEnabled: false },
 });
@@ -141,6 +155,7 @@ let helloScanLogged = false;
 let saveInProgress = false;
 let submissionBlocked = false;
 let pendingReviewRequests = [];
+let pendingRollCallAccommodations = [];
 let legacySaveSequence = 0;
 const receivedDataComponents = new Set();
 const completedSaveOperations = new Map();
@@ -308,6 +323,17 @@ function tableComponentValue(record, fieldId) {
   return component?.data ?? "";
 }
 
+function tableFieldText(value) {
+  if (value && typeof value === "object") {
+    return String(value.data ?? value.value ?? value.label ?? "").trim();
+  }
+  return String(value ?? "").trim();
+}
+
+function normalizeUnitId(value) {
+  return tableFieldText(value).toLocaleLowerCase();
+}
+
 function normalizeEmployeeNumber(value) {
   return String(value ?? "").trim();
 }
@@ -380,6 +406,25 @@ function readAccommodationRows() {
   }));
 }
 
+function readRollCallAccommodationUnitIds() {
+  const rawValues = LFForm.getFieldValues({
+    fieldId: FIELD_IDS.rollCallUnitId,
+  });
+  const values = Array.isArray(rawValues)
+    ? rawValues
+    : rawValues == null
+      ? []
+      : [rawValues];
+  return values
+    .map(tableFieldText)
+    .filter((unitId, index, unitIds) =>
+      Boolean(unitId) &&
+      unitIds.findIndex((candidate) =>
+        normalizeUnitId(candidate) === normalizeUnitId(unitId),
+      ) === index,
+    );
+}
+
 function joinEmployeeDetails(employees, includeBirthdate) {
   const birthdatesByEmployee = new Map();
   if (includeBirthdate) {
@@ -420,6 +465,54 @@ function readUserRole() {
     return String(value.data ?? value.value ?? value.label ?? "").trim();
   }
   return String(value ?? "").trim();
+}
+
+function readSectionActionedChoices() {
+  const rawValue = LFForm.getFieldValues({
+    fieldId: FIELD_IDS.sectionsActioned,
+  });
+  const value = rawValue && typeof rawValue === "object" &&
+      !Array.isArray(rawValue)
+    ? rawValue.value ?? rawValue.data ?? []
+    : rawValue;
+  const values = Array.isArray(value)
+    ? value
+    : value == null
+      ? []
+      : [value];
+  return new Set(
+    values
+      .map(tableFieldText)
+      .filter((choice) => SECTION_ACTIONED_OPTIONS.includes(choice)),
+  );
+}
+
+async function updateSectionsActioned(updates) {
+  const validUpdates = Object.entries(updates)
+    .filter(([section, checked]) =>
+      SECTION_ACTIONED_OPTIONS.includes(section) && typeof checked === "boolean",
+    );
+  if (validUpdates.length === 0) return;
+
+  const checkedSections = readSectionActionedChoices();
+  for (const [section, checked] of validUpdates) {
+    if (checked) checkedSections.add(section);
+    else checkedSections.delete(section);
+  }
+  const value = SECTION_ACTIONED_OPTIONS.filter((section) =>
+    checkedSections.has(section),
+  );
+  const otherChoiceValue = SECTION_ACTIONED_OPTIONS.filter((section) =>
+    !checkedSections.has(section),
+  );
+  await LFForm.setFieldValues(
+    { fieldId: FIELD_IDS.sectionsActioned },
+    { value, otherChoiceValue },
+  );
+  console.info("[LF bridge] updated actioned sections", {
+    checked: value,
+    unchecked: otherChoiceValue,
+  });
 }
 
 function buildSharedData() {
@@ -465,7 +558,19 @@ function buildFlightEntryTabData() {
 }
 
 function buildAccommodationOverviewTabData() {
-  return { accommodations: readAccommodationRows() };
+  const accommodations = readAccommodationRows();
+  const rollCallUnitIds = readRollCallAccommodationUnitIds();
+  pendingRollCallAccommodations = rollCallUnitIds.map((unitId) => {
+    const accommodation = accommodations.find((record) =>
+      normalizeUnitId(record.UnitID) === normalizeUnitId(unitId),
+    );
+    return {
+      UnitID: unitId,
+      Accommodation_Name: accommodation?.Accommodation_Name ?? "",
+      Property_Name: accommodation?.Property_Name ?? "",
+    };
+  });
+  return { accommodations, rollCallUnitIds };
 }
 
 function buildTabsData(role) {
@@ -504,6 +609,13 @@ function requiredDataComponents(role) {
   return Object.entries(DATA_COMPONENTS)
     .filter(([name]) => name !== "employeePii" || role === "HR")
     .map(([name]) => ({ name, ...DATA_COMPONENTS[name] }));
+}
+
+function pendingDataComponents() {
+  const role = readUserRole();
+  const componentRole = role === "HR" || role === "Manager" ? role : "Manager";
+  return requiredDataComponents(componentRole)
+    .filter(({ name }) => !receivedDataComponents.has(name));
 }
 
 function markDataComponentReceived(name) {
@@ -549,6 +661,21 @@ console.info("[LF bridge] required data components", {
 });
 if (startupRole) markDataComponentReceived("role");
 
+const readinessLogTimer = setInterval(() => {
+  if (initialDataSent) {
+    clearInterval(readinessLogTimer);
+    return;
+  }
+
+  const components = pendingDataComponents();
+  if (components.length > 0) {
+    console.info("[LF bridge] still waiting for data components", {
+      role: readUserRole() || "pending",
+      components,
+    });
+  }
+}, 10000);
+
 function requestTextOrDefault(value, fallback) {
   const text = String(value ?? "").trim();
   return text || fallback;
@@ -583,7 +710,7 @@ function summaryDateTime(value) {
   return [date, time].filter(Boolean).join(" ");
 }
 
-function buildSaveSummary(requests) {
+function buildSaveSummary(requests, rollCallAccommodations = pendingRollCallAccommodations) {
   const employeeSummaries = [];
   const specificNewHireSummaries = [];
   const anonymousNewHiresByFarm = new Map();
@@ -662,8 +789,19 @@ function buildSaveSummary(requests) {
   const anonymousNewHireSection = anonymousNewHireSummaries.length
     ? `<h4>Unspecified New Worker Requests</h4><ul>${anonymousNewHireSummaries.join("")}</ul>`
     : "";
+  const rollCallSection = rollCallAccommodations.length
+    ? `<h4>Email Roll Call</h4><p>The following accommodations will receive an email roll call:</p><ul>${rollCallAccommodations
+      .map((accommodation) => {
+        const unitId = requestTextOrDefault(accommodation.UnitID, "Unknown Unit ID");
+        const name = String(accommodation.Accommodation_Name ?? "").trim();
+        const property = String(accommodation.Property_Name ?? "").trim();
+        const details = [name, property].filter(Boolean).join(" — ");
+        return `<li><strong>${escapeHtml(unitId)}</strong>${details ? ` — ${escapeHtml(details)}` : ""}</li>`;
+      })
+      .join("")}</ul>`
+    : "";
 
-  return `<h3>Review pending changes</h3><p>${employeeSummaries.length} employee request(s) and ${newHireCount} new hire(s) are pending submission. Verify these details before submitting the form.</p>${employeeSection}${specificNewHireSection}${anonymousNewHireSection}`;
+  return `<h3>Review pending changes</h3><p>${employeeSummaries.length} employee request(s) and ${newHireCount} new hire(s) are pending submission. Verify these details before submitting the form.</p>${employeeSection}${specificNewHireSection}${anonymousNewHireSection}${rollCallSection}`;
 }
 
 async function writeSaveSummary(content) {
@@ -712,8 +850,8 @@ function normalizeSaveComponents(message) {
     }
 
     const changes = {};
-    for (const name of allowedComponents) {
-      const component = message.changes[name] ?? { requests: [] };
+    for (const name of Object.keys(message.changes)) {
+      const component = message.changes[name];
       if (!component || typeof component !== "object" ||
         !Array.isArray(component.requests)) {
         throw new Error(`Save component "${name}" must contain a requests array.`);
@@ -913,11 +1051,144 @@ async function appendEmployeeRequestsToOutputTable(requests) {
   return requests.length;
 }
 
+function normalizeRollCallRequests(requests) {
+  const seenUnitIds = new Set();
+  return requests.map((request) => {
+    const unitId = tableFieldText(request.UnitID);
+    const normalizedUnitId = normalizeUnitId(unitId);
+    if (!normalizedUnitId) {
+      throw new Error("Roll call selections require a Unit ID.");
+    }
+    if (seenUnitIds.has(normalizedUnitId)) {
+      throw new Error("Roll call selections cannot contain duplicate Unit IDs.");
+    }
+    seenUnitIds.add(normalizedUnitId);
+    return { ...request, UnitID: unitId };
+  });
+}
+
+async function synchronizeRollCallAccommodationRows(requests) {
+  const desired = normalizeRollCallRequests(requests);
+  const desiredUnitIds = new Set(desired.map((request) => normalizeUnitId(request.UnitID)));
+  const rawExistingValues = LFForm.getFieldValues({
+    fieldId: FIELD_IDS.rollCallUnitId,
+  });
+  const existingValues = Array.isArray(rawExistingValues)
+    ? rawExistingValues
+    : rawExistingValues == null || rawExistingValues === ""
+      ? []
+      : [rawExistingValues];
+  const retainedUnitIds = new Set();
+  const indicesToDelete = [];
+  for (let index = 0; index < existingValues.length; index++) {
+    const normalizedUnitId = normalizeUnitId(existingValues[index]);
+    if (normalizedUnitId && desiredUnitIds.has(normalizedUnitId) &&
+      !retainedUnitIds.has(normalizedUnitId)) {
+      retainedUnitIds.add(normalizedUnitId);
+    } else {
+      indicesToDelete.push(index);
+    }
+  }
+
+  const rowsToAdd = desired.filter(
+    (request) => !retainedUnitIds.has(normalizeUnitId(request.UnitID)),
+  );
+  const firstAddedIndex = existingValues.length;
+  if (rowsToAdd.length > 0) {
+    await LFForm.addRow(
+      { fieldId: FIELD_IDS.rollCallTable },
+      rowsToAdd.length,
+    );
+    const fieldWrites = rowsToAdd.map((request, offset) =>
+      setOutputFieldValue(
+        "rollCallUnitId",
+        FIELD_IDS.rollCallUnitId,
+        firstAddedIndex + offset,
+        request.UnitID,
+      ),
+    );
+    const writeResults = await Promise.allSettled(fieldWrites);
+    const failedWrite = writeResults.find((result) => result.status === "rejected");
+    if (failedWrite) {
+      const rollbackFailures = [];
+      for (let index = firstAddedIndex + rowsToAdd.length - 1;
+        index >= firstAddedIndex;
+        index--) {
+        try {
+          await LFForm.deleteRow(
+            { fieldId: FIELD_IDS.rollCallTable },
+            index,
+          );
+        } catch (error) {
+          rollbackFailures.push({ index, error });
+        }
+      }
+      if (rollbackFailures.length) {
+        console.error("[LF bridge] failed to roll back incomplete roll call rows", {
+          firstAddedIndex,
+          rowCount: rowsToAdd.length,
+          rollbackFailures,
+        });
+        throw new AggregateError(
+          [failedWrite.reason, ...rollbackFailures.map(({ error }) => error)],
+          "Roll call writes failed and incomplete rows could not be fully removed.",
+        );
+      }
+      throw failedWrite.reason;
+    }
+  }
+
+  for (const index of indicesToDelete.sort((left, right) => right - left)) {
+    await LFForm.deleteRow(
+      { fieldId: FIELD_IDS.rollCallTable },
+      index,
+    );
+  }
+
+  return {
+    desired,
+    rowsAdded: rowsToAdd.length,
+    rowsRemoved: indicesToDelete.length,
+  };
+}
+
 async function writeSaveComponents(changes, operation) {
   const componentResults = {};
+  const discardedComponents = [];
   for (const [component, data] of Object.entries(changes)) {
     if (operation.completedComponents.has(component)) {
       componentResults[component] = operation.completedComponents.get(component);
+      if (component === "rollCallAccommodations") {
+        pendingRollCallAccommodations = normalizeRollCallRequests(data.requests);
+      }
+      if (component === "accommodationManagement" && data.requests.length > 0) {
+        discardedComponents.push(component);
+      }
+      continue;
+    }
+
+    if (component === "rollCallAccommodations") {
+      const result = await synchronizeRollCallAccommodationRows(data.requests);
+      const rowsChanged = result.rowsAdded + result.rowsRemoved;
+      operation.completedComponents.set(component, rowsChanged);
+      componentResults[component] = rowsChanged;
+      pendingRollCallAccommodations = result.desired;
+      console.info("[LF bridge] roll call accommodations updated", {
+        component,
+        rowsAdded: result.rowsAdded,
+        rowsRemoved: result.rowsRemoved,
+      });
+      continue;
+    }
+
+    if (component === "accommodationManagement") {
+      operation.completedComponents.set(component, 0);
+      componentResults[component] = 0;
+      if (data.requests.length > 0) discardedComponents.push(component);
+      console.info("[LF bridge] accommodation changes received but not persisted", {
+        component,
+        rowsDiscarded: data.requests.length,
+      });
       continue;
     }
 
@@ -938,7 +1209,7 @@ async function writeSaveComponents(changes, operation) {
       console.info("[LF bridge] save component has no rows to write", { component });
     }
   }
-  return componentResults;
+  return { components: componentResults, discardedComponents };
 }
 
 async function removeTemporaryWorkerRows(employeeNumbers) {
@@ -983,6 +1254,35 @@ async function removeTemporaryWorkerRows(employeeNumbers) {
     (request) => !requestedSet.has(String(request.Employee_Number ?? "").trim()),
   );
   return requestedNumbers.length;
+}
+
+function requestActionSection(role) {
+  if (role === "Manager") return "Rehire";
+  if (role === "HR") return "Flight";
+  throw new Error("Cannot action request workflows without a recognized user role.");
+}
+
+async function updateActionedSectionsAfterSave(role, changes, componentResults) {
+  const updates = {};
+  const requestRowsSaved =
+    (componentResults.employeeRequests ?? 0) +
+    (componentResults.additionalWorkers ?? 0);
+  if (requestRowsSaved > 0) {
+    updates[requestActionSection(role)] = true;
+  }
+  if (Object.hasOwn(changes, "rollCallAccommodations")) {
+    updates.RollCall = readRollCallAccommodationUnitIds().length > 0;
+  }
+  await updateSectionsActioned(updates);
+}
+
+async function updateRequestActionedSectionFromOutput() {
+  const hasRequestRows = readTableColumn(
+    FIELD_IDS.request.output.employeeNumber,
+  ).some((value) => Boolean(tableFieldText(value)));
+  await updateSectionsActioned({
+    [requestActionSection(readUserRole())]: hasRequestRows,
+  });
 }
 
 window.addEventListener("message", (event) => {
@@ -1063,16 +1363,37 @@ window.addEventListener("message", async (event) => {
       }
     }
 
+    const hasPersistableRequests = Object.entries(normalizedSave?.changes ?? {})
+      .some(([component, data]) => component === "rollCallAccommodations" ||
+        (component !== "accommodationManagement" && data.requests.length > 0));
+    if (!isWorkerRemoval && !hasPersistableRequests) {
+      const { components, discardedComponents } = await writeSaveComponents(
+        normalizedSave.changes,
+        saveOperation,
+      );
+      submissionBlocked = false;
+      saveOperation.result = {
+        type: "employee-request:saved",
+        operationId: saveOperationId,
+        rowsSaved: 0,
+        components,
+        discardedComponents,
+      };
+      event.source.postMessage(saveOperation.result, TABULATOR_ORIGIN);
+      return;
+    }
+
     await writeSaveSummary(
       isWorkerRemoval
         ? "<p>Removing saved worker request. Please wait...</p>"
-        : "<p>Saving employee request changes. Please wait...</p>",
+        : "<p>Saving employee request changes. Accommodation changes are not persisted.</p>",
     );
     await setSubmissionStatus(false);
     if (isWorkerRemoval) {
       const removedCount = await removeTemporaryWorkerRows(
         event.data.employeeNumbers,
       );
+      await updateRequestActionedSectionFromOutput();
       await writeSaveSummary(buildSaveSummary(pendingReviewRequests));
       await setSubmissionStatus(true);
       submissionBlocked = false;
@@ -1083,9 +1404,14 @@ window.addEventListener("message", async (event) => {
       return;
     }
 
-    const componentResults = await writeSaveComponents(
+    const { components: componentResults, discardedComponents } = await writeSaveComponents(
       normalizedSave.changes,
       saveOperation,
+    );
+    await updateActionedSectionsAfterSave(
+      normalizedSave.role,
+      normalizedSave.changes,
+      componentResults,
     );
     const rowsSaved = Object.values(componentResults)
       .reduce((total, componentRows) => total + componentRows, 0);
@@ -1097,6 +1423,7 @@ window.addEventListener("message", async (event) => {
       operationId: saveOperationId,
       rowsSaved,
       components: componentResults,
+      discardedComponents,
     };
     event.source.postMessage(saveOperation.result, TABULATOR_ORIGIN);
   } catch (error) {
@@ -1191,7 +1518,7 @@ LFForm.onFieldChange(
     markDataComponentReceived("accommodations");
     sendDataToTabulator();
   }),
-  { fieldId: FIELD_IDS.accommodations },
+  { fieldId: FIELD_IDS.accommodationsReady },
 );
 
 LFForm.onFieldChange(

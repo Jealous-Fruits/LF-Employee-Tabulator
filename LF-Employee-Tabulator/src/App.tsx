@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { FormEvent } from 'react'
 import { TabulatorFull as Tabulator } from 'tabulator-tables'
 import type { CellComponent, ColumnDefinition, RowComponent } from 'tabulator-tables'
 import 'tabulator-tables/dist/css/tabulator.min.css'
@@ -10,9 +11,13 @@ type EmployeeRow = Record<string, unknown> & {
 }
 
 type UserRole = 'HR' | 'Manager'
-type SaveComponentKey = 'employeeRequests' | 'additionalWorkers'
+type SaveComponentKey =
+  | 'employeeRequests'
+  | 'additionalWorkers'
+  | 'accommodationManagement'
+  | 'rollCallAccommodations'
 type SaveComponent = { requests: Record<string, unknown>[] }
-type SaveChanges = Record<SaveComponentKey, SaveComponent>
+type SaveChanges = Partial<Record<SaveComponentKey, SaveComponent>>
 type RequestChangeSet = {
   type: 'employee-request:save'
   schemaVersion: 2
@@ -59,6 +64,8 @@ type PendingOperation =
     operationId: string
     employeeRows: RequestRow[]
     workerRowIds: string[]
+    accommodationChanges: PendingAccommodationChange[]
+    rollCallUnitIds: string[] | null
   }
   | { kind: 'remove-worker'; workerRowId: string }
 
@@ -78,6 +85,34 @@ type ParsedFlightCsv = {
 }
 
 type AccommodationRecord = Record<string, unknown>
+type AccommodationDraft = {
+  UnitID: string
+  Property_Name: string
+  Accommodation_Name: string
+  Type: string
+  Address: string
+  Status: string
+  Ownership: string
+  Rental_Start: string
+  Rental_End: string
+  Units: string
+  Rooms: string
+  Approved_Capacity: string
+}
+type PendingAccommodationChange = {
+  id: string
+  action: 'create' | 'update'
+  values: AccommodationDraft
+}
+
+const ACCOMMODATION_STATUS_OPTIONS = ['Active', 'Inactive']
+const ACCOMMODATION_OWNERSHIP_OPTIONS = [
+  'Rental',
+  'Short Term Rental',
+  'Owned',
+  'Long Term Lease',
+  'Use Agreement',
+]
 
 const ACCOMMODATION_COLUMNS: { field: string; title: string }[] = [
   { field: 'UnitID', title: 'Unit ID' },
@@ -158,9 +193,10 @@ const TAB_DEFINITIONS: readonly TabDefinition[] = [
     id: 'accommodation-overview',
     label: 'Accommodation Overview',
     panelId: 'accommodation-overview-panel',
-    description: 'Browse accommodation names and property details, status, ownership, rental dates, unit and room counts, and approved capacity. Roll Call will be available from this tab.',
+    description: 'Browse accommodation details and choose which properties should receive an email roll call.',
     roles: ['HR', 'Manager'],
     category: 'accommodation',
+    saveComponent: 'rollCallAccommodations',
   },
   {
     id: 'worker-accommodation',
@@ -185,6 +221,7 @@ const TAB_DEFINITIONS: readonly TabDefinition[] = [
     description: 'Add accommodations and maintain property, capacity, rental, inspection, and supporting-document information.',
     roles: ['HR'],
     category: 'accommodation',
+    saveComponent: 'accommodationManagement',
   },
 ]
 
@@ -206,6 +243,55 @@ function displayAccommodationCell(value: unknown): string {
   const dateTime = record.dateTimeObj
   if (typeof dateTime === 'string') return dateTime.split('T')[0]
   return String(record.data ?? record.value ?? '')
+}
+
+function accommodationValue(value: unknown): string {
+  if (value == null) return ''
+  if (typeof value === 'object') {
+    const record = value as Record<string, unknown>
+    return String(record.data ?? record.value ?? record.dateStr ?? record.dateTimeObj ?? '')
+  }
+  return String(value)
+}
+
+function accommodationDateValue(value: unknown): string {
+  const date = displayAccommodationCell(value)
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : ''
+}
+
+function accommodationDraft(record?: AccommodationRecord): AccommodationDraft {
+  return {
+    UnitID: accommodationValue(record?.UnitID),
+    Property_Name: accommodationValue(record?.Property_Name),
+    Accommodation_Name: accommodationValue(record?.Accommodation_Name),
+    Type: accommodationValue(record?.Type),
+    Address: accommodationValue(record?.Address),
+    Status: accommodationValue(record?.Status) || 'Active',
+    Ownership: accommodationValue(record?.Ownership),
+    Rental_Start: accommodationDateValue(record?.Rental_Start),
+    Rental_End: accommodationDateValue(record?.Rental_End),
+    Units: accommodationValue(record?.Units),
+    Rooms: accommodationValue(record?.Rooms),
+    Approved_Capacity: accommodationValue(record?.Approved_Capacity),
+  }
+}
+
+function normalizeUnitId(value: string): string {
+  return value.trim().toLocaleLowerCase()
+}
+
+function unitIdSelectionChanged(first: string[], second: string[]): boolean {
+  const firstSet = new Set(first.map(normalizeUnitId).filter(Boolean))
+  const secondSet = new Set(second.map(normalizeUnitId).filter(Boolean))
+  return firstSet.size !== secondSet.size ||
+    [...firstSet].some((unitId) => !secondSet.has(unitId))
+}
+
+function unitIdSelectionDifferenceCount(first: string[], second: string[]): number {
+  const firstSet = new Set(first.map(normalizeUnitId).filter(Boolean))
+  const secondSet = new Set(second.map(normalizeUnitId).filter(Boolean))
+  return [...firstSet].filter((unitId) => !secondSet.has(unitId)).length +
+    [...secondSet].filter((unitId) => !firstSet.has(unitId)).length
 }
 
 function createOperationId(): string {
@@ -393,6 +479,7 @@ function buildEmployeeRequestsInitData(data: Record<string, unknown>) {
     flights: employeeRequests.flights ?? data.flights,
     worksites: shared.worksites ?? data.worksites,
     accommodations: accommodationOverview.accommodations ?? data.accommodations,
+    rollCallUnitIds: accommodationOverview.rollCallUnitIds ?? data.rollCallUnitIds,
   }
 }
 
@@ -420,24 +507,34 @@ function buildTabSaveChanges(
   role: UserRole | null,
   employeeRows: RequestRow[],
   workers: TemporaryWorkerRow[],
+  accommodationChanges: PendingAccommodationChange[],
+  rollCallAccommodations: Record<string, unknown>[] | null,
 ): SaveChanges {
   const enabledComponents = new Set(
     buildVisibleTabs(role)
       .map((tab) => tab.saveComponent)
       .filter((component): component is SaveComponentKey => Boolean(component)),
   )
-  return {
-    employeeRequests: {
-      requests: enabledComponents.has('employeeRequests')
-        ? employeeRows.map(toRequestPayload)
-        : [],
-    },
-    additionalWorkers: {
-      requests: enabledComponents.has('additionalWorkers')
-        ? workers.map(buildAdditionalWorkerPayload)
-        : [],
-    },
+  const changes: SaveChanges = {}
+  if (enabledComponents.has('employeeRequests')) {
+    changes.employeeRequests = {
+      requests: employeeRows.map(toRequestPayload),
+    }
   }
+  if (enabledComponents.has('additionalWorkers')) {
+    changes.additionalWorkers = {
+      requests: workers.map(buildAdditionalWorkerPayload),
+    }
+  }
+  if (enabledComponents.has('accommodationManagement')) {
+    changes.accommodationManagement = {
+      requests: accommodationChanges.map(({ action, values }) => ({ Action: action, ...values })),
+    }
+  }
+  if (enabledComponents.has('rollCallAccommodations') && rollCallAccommodations) {
+    changes.rollCallAccommodations = { requests: rollCallAccommodations }
+  }
+  return changes
 }
 
 // Keep reusable flight definitions and future-flight autocomplete options in sync.
@@ -838,7 +935,13 @@ function requestColumns(
   flightOptions: Record<string, string>,
   role: UserRole,
   flightDefinitions: Map<string, Record<string, unknown>>,
+  employeeRows: EmployeeRow[],
 ): ColumnDefinition[] {
+  const statusValues = [...new Set(
+    employeeRows
+      .map((row) => String(row.Status ?? '').trim())
+      .filter(Boolean),
+  )].sort((left, right) => left.localeCompare(right))
   const tomorrow = new Date()
   tomorrow.setDate(tomorrow.getDate() + 1)
   const minDate = [
@@ -860,10 +963,11 @@ function requestColumns(
       minWidth: 100,
       widthGrow: 0.9,
       editable: false,
-      headerFilter: headerSelectFilter([
-        { label: 'Active', value: 'Active' },
-        { label: 'Terminated', value: 'Terminated' },
-      ]),
+      headerFilter: headerSelectFilter(
+        statusValues.map((status) => ({ label: status, value: status })),
+      ),
+      headerFilterFunc: (filterValue, rowValue) =>
+        filterValue === '' || String(rowValue ?? '').trim() === filterValue,
     },
     {
       title: 'Request',
@@ -965,6 +1069,12 @@ function App() {
   const [worksites, setWorksites] = useState<string[]>([])
   const [accommodations, setAccommodations] = useState<AccommodationRecord[] | null>(null)
   const [accommodationDataError, setAccommodationDataError] = useState('')
+  const [rollCallUnitIds, setRollCallUnitIds] = useState<string[]>([])
+  const [originalRollCallUnitIds, setOriginalRollCallUnitIds] = useState<string[]>([])
+  const [accommodationChanges, setAccommodationChanges] = useState<PendingAccommodationChange[]>([])
+  const [accommodationFormDraft, setAccommodationFormDraft] = useState<AccommodationDraft | null>(null)
+  const [editingAccommodationUnitId, setEditingAccommodationUnitId] = useState<string | null>(null)
+  const [accommodationFormError, setAccommodationFormError] = useState('')
   const [activeTab, setActiveTab] = useState<PageTab>('employee-requests')
   const [userRole, setUserRole] = useState<UserRole | null>(null)
   const [temporaryWorkers, setTemporaryWorkers] = useState<TemporaryWorkerRow[]>([])
@@ -1116,11 +1226,28 @@ function App() {
             savedWorkerIds.has(worker.__lfRowId) ? { ...worker, Saved: true } : worker,
           ),
         )
+        if (operation.rollCallUnitIds) {
+          setOriginalRollCallUnitIds(operation.rollCallUnitIds)
+        }
+        if (operation.accommodationChanges.length) {
+          setAccommodationChanges((current) =>
+            current.filter((change) =>
+              !operation.accommodationChanges.some((saved) => saved.id === change.id),
+            ),
+          )
+        }
         pendingOperation.current = null
         retrySave.current = null
         setChangeCount(updatedRows.current.size)
-        setFormChangesAwaitingSubmission(true)
-        setSaveNotice('Saved to the Laserfiche form, not submitted. Submit the form to finalize these changes.')
+        const rowsSaved = Number(data.rowsSaved ?? 0)
+        if (rowsSaved > 0) setFormChangesAwaitingSubmission(true)
+        const accommodationDiscarded = Array.isArray(data.discardedComponents) &&
+          data.discardedComponents.includes('accommodationManagement')
+        setSaveNotice(accommodationDiscarded
+          ? rowsSaved > 0
+            ? 'Employee requests were saved to the Laserfiche form. Accommodation changes were transmitted but discarded and were not saved. Submit the form to finalize the employee requests.'
+            : 'Accommodation changes were transmitted to the form but intentionally discarded; they were not saved.'
+          : 'Saved to the Laserfiche form, not submitted. Submit the form to finalize these changes.')
         return
       }
 
@@ -1231,6 +1358,19 @@ function App() {
         setAccommodationDataError('')
       }
 
+      const initialRollCallUnitIds = Array.isArray(initData.rollCallUnitIds)
+        ? initData.rollCallUnitIds
+          .map((unitId) => accommodationValue(unitId).trim())
+          .filter((unitId, index, unitIds) =>
+            Boolean(unitId) &&
+            unitIds.findIndex((candidate) =>
+              normalizeUnitId(candidate) === normalizeUnitId(unitId),
+            ) === index,
+          )
+        : []
+      setOriginalRollCallUnitIds(initialRollCallUnitIds)
+      setRollCallUnitIds(initialRollCallUnitIds)
+
       role.current = receivedRole
       setUserRole(receivedRole)
       setActiveTab((currentTab) =>
@@ -1273,6 +1413,7 @@ function App() {
         flightOptions.current,
         receivedRole,
         flightDefinitions.current,
+        normalizedRows,
       ))
       setRows(normalizedRows)
       setRowCount(normalizedRows.length)
@@ -1418,16 +1559,36 @@ function App() {
 
     const unsavedWorkers = temporaryWorkers.filter((worker) => !worker.Saved)
     const workerRowIds = unsavedWorkers.map((worker) => worker.__lfRowId)
+    const rollCallSelectionChanged = unitIdSelectionChanged(
+      rollCallUnitIds,
+      originalRollCallUnitIds,
+    )
+    const rollCallAccommodations = rollCallSelectionChanged
+      ? rollCallUnitIds.map((unitId) => {
+        const accommodation = accommodations?.find((record) =>
+          normalizeUnitId(accommodationValue(record.UnitID)) === normalizeUnitId(unitId),
+        )
+        return {
+          UnitID: accommodation ? accommodationValue(accommodation.UnitID) : unitId,
+          Accommodation_Name: accommodation
+            ? accommodationValue(accommodation.Accommodation_Name)
+            : '',
+          Property_Name: accommodation
+            ? accommodationValue(accommodation.Property_Name)
+            : '',
+        }
+      })
+      : null
     const changes = buildTabSaveChanges(
       role.current,
       changedRows as RequestRow[],
       unsavedWorkers,
+      accommodationChanges,
+      rollCallAccommodations,
     )
-    const requests = [
-      ...changes.employeeRequests.requests,
-      ...changes.additionalWorkers.requests,
-    ]
-    if (requests.length === 0) return
+    const requests = Object.values(changes).flatMap((component) => component.requests)
+    const hasRollCallChange = Boolean(changes.rollCallAccommodations)
+    if (requests.length === 0 && !hasRollCallChange) return
 
     const fingerprint = JSON.stringify(changes)
     const operationId = retrySave.current?.fingerprint === fingerprint
@@ -1452,10 +1613,12 @@ function App() {
       operationId,
       employeeRows: changedRows as RequestRow[],
       workerRowIds,
+      accommodationChanges: role.current === 'HR' ? accommodationChanges : [],
+      rollCallUnitIds: rollCallSelectionChanged ? [...rollCallUnitIds] : null,
     }
     updatedRows.current.clear()
     setChangeCount(0)
-    setSaveNotice('Saving employee and new worker requests...')
+    setSaveNotice('Sending pending changes to the Laserfiche form...')
     setSavingState(true)
     formWindow.current.postMessage(payload, LF_SANDBOX_ORIGIN)
   }
@@ -1508,6 +1671,116 @@ function App() {
     setSaveNotice('')
   }
 
+  function beginAccommodationCreate() {
+    setEditingAccommodationUnitId(null)
+    setAccommodationFormDraft(accommodationDraft())
+    setAccommodationFormError('')
+    setSaveNotice('')
+  }
+
+  function beginAccommodationEdit(record: AccommodationRecord) {
+    const unitId = accommodationValue(record.UnitID).trim()
+    if (!unitId) {
+      setSaveNotice('This accommodation has no Unit ID and cannot be edited.')
+      return
+    }
+    setEditingAccommodationUnitId(unitId)
+    setAccommodationFormDraft(accommodationDraft(record))
+    setAccommodationFormError('')
+    setSaveNotice('')
+  }
+
+  function closeAccommodationEditor() {
+    setAccommodationFormDraft(null)
+    setEditingAccommodationUnitId(null)
+    setAccommodationFormError('')
+  }
+
+  function saveAccommodationDraft(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!accommodationFormDraft || !accommodations || role.current !== 'HR' || savingRef.current) {
+      return
+    }
+
+    const values = {
+      ...accommodationFormDraft,
+      UnitID: editingAccommodationUnitId ?? accommodationFormDraft.UnitID.trim(),
+    }
+    const unitIdKey = normalizeUnitId(values.UnitID)
+    if (!unitIdKey) {
+      setAccommodationFormError('Unit ID is required.')
+      return
+    }
+    if (!ACCOMMODATION_STATUS_OPTIONS.includes(values.Status)) {
+      setAccommodationFormError('Choose Active or Inactive for Status.')
+      return
+    }
+    if (!ACCOMMODATION_OWNERSHIP_OPTIONS.includes(values.Ownership)) {
+      setAccommodationFormError('Choose a valid Ownership value.')
+      return
+    }
+    const accommodationTypes = new Set(
+      accommodations
+        .map((record) => accommodationValue(record.Type).trim())
+        .filter(Boolean),
+    )
+    if (values.Type && !accommodationTypes.has(values.Type)) {
+      setAccommodationFormError('Choose a Type from the existing accommodation values.')
+      return
+    }
+    const requiredCounts = [values.Units, values.Rooms, values.Approved_Capacity]
+    if (requiredCounts.some((value) =>
+      !value.trim() || !Number.isSafeInteger(Number(value)) || Number(value) < 0,
+    )) {
+      setAccommodationFormError('Units, Rooms, and Approved Capacity must be non-negative whole numbers.')
+      return
+    }
+
+    const isDuplicateRecord = accommodations.some((record) => {
+      const existingUnitId = normalizeUnitId(accommodationValue(record.UnitID))
+      return existingUnitId === unitIdKey &&
+        existingUnitId !== normalizeUnitId(editingAccommodationUnitId ?? '')
+    })
+    const isDuplicatePendingCreate = accommodationChanges.some((change) =>
+      change.action === 'create' &&
+      normalizeUnitId(change.values.UnitID) === unitIdKey &&
+      change.id !== `create:${unitIdKey}`,
+    )
+    if (isDuplicateRecord || isDuplicatePendingCreate) {
+      setAccommodationFormError('Unit ID must be unique.')
+      return
+    }
+
+    const action = editingAccommodationUnitId ? 'update' : 'create'
+    const id = `${action}:${unitIdKey}`
+    setAccommodationChanges((current) => [
+      ...current.filter((change) => change.id !== id),
+      { id, action, values },
+    ])
+    closeAccommodationEditor()
+    setSaveNotice('')
+  }
+
+  function removeAccommodationChange(id: string) {
+    if (savingRef.current) return
+    setAccommodationChanges((current) => current.filter((change) => change.id !== id))
+    setSaveNotice('')
+  }
+
+  function toggleRollCall(unitIdValue: unknown) {
+    if (savingRef.current) return
+    const unitId = accommodationValue(unitIdValue).trim()
+    const normalizedUnitId = normalizeUnitId(unitId)
+    if (!normalizedUnitId) return
+
+    setRollCallUnitIds((current) =>
+      current.some((selected) => normalizeUnitId(selected) === normalizedUnitId)
+        ? current.filter((selected) => normalizeUnitId(selected) !== normalizedUnitId)
+        : [...current, unitId],
+    )
+    setSaveNotice('')
+  }
+
   // Remove unsaved rows locally or request removal of saved rows through the form.
   function removeTemporaryWorker(rowId: string) {
     if (savingRef.current) return
@@ -1541,7 +1814,18 @@ function App() {
 
   // Derive pending-save state and warn before leaving with unsubmitted form changes.
   const unsavedWorkerCount = temporaryWorkers.filter((worker) => !worker.Saved).length
-  const pendingChangeCount = changeCount + unsavedWorkerCount
+  const pendingAccommodationCount = userRole === 'HR' ? accommodationChanges.length : 0
+  const pendingRollCallCount = unitIdSelectionDifferenceCount(
+    rollCallUnitIds,
+    originalRollCallUnitIds,
+  )
+  const availableAccommodationTypes = [...new Set(
+    (accommodations ?? [])
+      .map((record) => accommodationValue(record.Type).trim())
+      .filter(Boolean),
+  )].sort((left, right) => left.localeCompare(right))
+  const pendingChangeCount = changeCount + unsavedWorkerCount +
+    pendingAccommodationCount + pendingRollCallCount
   const shouldWarnBeforeUnload = ready &&
     (pendingChangeCount > 0 || saving || hasUnsubmittedFormChanges)
 
@@ -1804,22 +2088,245 @@ function App() {
                 <div className="flight-csv-table-wrap accommodation-table-wrap">
                   <table className="flight-csv-table accommodation-table">
                     <thead>
-                      <tr>{ACCOMMODATION_COLUMNS.map((column) => <th key={column.field}>{column.title}</th>)}</tr>
+                      <tr>
+                        {ACCOMMODATION_COLUMNS.map((column) => <th key={column.field}>{column.title}</th>)}
+                        <th>Action</th>
+                      </tr>
                     </thead>
                     <tbody>
-                      {accommodations.map((accommodation, index) => (
-                        <tr key={`${String(accommodation.UnitID ?? 'accommodation')}-${index}`}>
-                          {ACCOMMODATION_COLUMNS.map((column) => (
-                            <td key={column.field}>
-                              {displayAccommodationCell(accommodation[column.field])}
+                      {accommodations.map((accommodation, index) => {
+                        const unitId = accommodationValue(accommodation.UnitID).trim()
+                        const selected = rollCallUnitIds.some((selectedUnitId) =>
+                          normalizeUnitId(selectedUnitId) === normalizeUnitId(unitId),
+                        )
+                        return (
+                          <tr key={`${String(accommodation.UnitID ?? 'accommodation')}-${index}`}>
+                            {ACCOMMODATION_COLUMNS.map((column) => (
+                              <td key={column.field}>
+                                {displayAccommodationCell(accommodation[column.field])}
+                              </td>
+                            ))}
+                            <td>
+                              <button
+                                className={`button button-outline roll-call-toggle${selected ? ' is-selected' : ''}`}
+                                type="button"
+                                aria-pressed={selected}
+                                aria-label={`${selected ? 'Remove' : 'Add'} ${unitId || 'accommodation'} ${selected ? 'from' : 'to'} email roll call`}
+                                onClick={() => toggleRollCall(accommodation.UnitID)}
+                                disabled={!unitId || saving}
+                              >
+                                {selected ? 'Email Roll Call (Selected)' : 'Email Roll Call'}
+                              </button>
                             </td>
-                          ))}
-                        </tr>
-                      ))}
+                          </tr>
+                        )
+                      })}
                     </tbody>
                   </table>
                 </div>
               )}
+            </div>
+          </div>
+        ) : activeTab === 'accommodation-management' ? (
+          <div
+            id="accommodation-management-panel"
+            role="tabpanel"
+            aria-labelledby="accommodation-management-tab"
+          >
+            <div className="table-toolbar">
+              <div className="table-title">
+                <h2>Accommodation Management</h2>
+                <span className="count-chip">{accommodations?.length ?? 0}</span>
+              </div>
+              <button
+                className="button button-outline"
+                type="button"
+                onClick={beginAccommodationCreate}
+                disabled={!accommodations || saving}
+              >
+                Add accommodation
+              </button>
+            </div>
+            <div className="accommodation-management-panel">
+              <p className="worker-request-intro">{activeTabDefinition?.description}</p>
+              <div className="accommodation-placeholder-note" role="note">
+                <strong>Accommodation changes are not currently persisted.</strong>
+                <span>Save will transmit queued changes to the form bridge, which intentionally discards them until a real destination is configured.</span>
+              </div>
+              {accommodationDataError && (
+                <p className="form-error" role="alert">{accommodationDataError}</p>
+              )}
+              {accommodationFormDraft && (
+                <form className="accommodation-editor" onSubmit={saveAccommodationDraft}>
+                  <h3>{editingAccommodationUnitId ? `Edit ${editingAccommodationUnitId}` : 'New accommodation'}</h3>
+                  <div className="accommodation-editor-grid">
+                    <label>
+                      Unit ID
+                      <input
+                        required
+                        value={accommodationFormDraft.UnitID}
+                        onChange={(event) => setAccommodationFormDraft({ ...accommodationFormDraft, UnitID: event.target.value })}
+                        disabled={Boolean(editingAccommodationUnitId) || saving}
+                      />
+                    </label>
+                    <label>
+                      Property Name
+                      <input
+                        value={accommodationFormDraft.Property_Name}
+                        onChange={(event) => setAccommodationFormDraft({ ...accommodationFormDraft, Property_Name: event.target.value })}
+                        disabled={saving}
+                      />
+                    </label>
+                    <label>
+                      Accommodation Name
+                      <input
+                        value={accommodationFormDraft.Accommodation_Name}
+                        onChange={(event) => setAccommodationFormDraft({ ...accommodationFormDraft, Accommodation_Name: event.target.value })}
+                        disabled={saving}
+                      />
+                    </label>
+                    <label>
+                      Type
+                      <select
+                        value={accommodationFormDraft.Type}
+                        onChange={(event) => setAccommodationFormDraft({ ...accommodationFormDraft, Type: event.target.value })}
+                        disabled={saving}
+                      >
+                        <option value="">Select a type (optional)</option>
+                        {availableAccommodationTypes.map((type) => <option key={type} value={type}>{type}</option>)}
+                      </select>
+                    </label>
+                    <label className="accommodation-editor-wide">
+                      Address
+                      <input
+                        value={accommodationFormDraft.Address}
+                        onChange={(event) => setAccommodationFormDraft({ ...accommodationFormDraft, Address: event.target.value })}
+                        disabled={saving}
+                      />
+                    </label>
+                    <label>
+                      Status
+                      <select
+                        required
+                        value={accommodationFormDraft.Status}
+                        onChange={(event) => setAccommodationFormDraft({ ...accommodationFormDraft, Status: event.target.value })}
+                        disabled={saving}
+                      >
+                        {ACCOMMODATION_STATUS_OPTIONS.map((status) => <option key={status} value={status}>{status}</option>)}
+                      </select>
+                    </label>
+                    <label>
+                      Ownership
+                      <select
+                        required
+                        value={accommodationFormDraft.Ownership}
+                        onChange={(event) => setAccommodationFormDraft({ ...accommodationFormDraft, Ownership: event.target.value })}
+                        disabled={saving}
+                      >
+                        <option value="">Select ownership</option>
+                        {ACCOMMODATION_OWNERSHIP_OPTIONS.map((ownership) => <option key={ownership} value={ownership}>{ownership}</option>)}
+                      </select>
+                    </label>
+                    <label>
+                      Rental Start
+                      <input
+                        type="date"
+                        value={accommodationFormDraft.Rental_Start}
+                        onChange={(event) => setAccommodationFormDraft({ ...accommodationFormDraft, Rental_Start: event.target.value })}
+                        disabled={saving}
+                      />
+                    </label>
+                    <label>
+                      Rental End
+                      <input
+                        type="date"
+                        value={accommodationFormDraft.Rental_End}
+                        onChange={(event) => setAccommodationFormDraft({ ...accommodationFormDraft, Rental_End: event.target.value })}
+                        disabled={saving}
+                      />
+                    </label>
+                    <label>
+                      Units
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        required
+                        value={accommodationFormDraft.Units}
+                        onChange={(event) => setAccommodationFormDraft({ ...accommodationFormDraft, Units: event.target.value })}
+                        disabled={saving}
+                      />
+                    </label>
+                    <label>
+                      Rooms
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        required
+                        value={accommodationFormDraft.Rooms}
+                        onChange={(event) => setAccommodationFormDraft({ ...accommodationFormDraft, Rooms: event.target.value })}
+                        disabled={saving}
+                      />
+                    </label>
+                    <label>
+                      Approved Capacity
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        required
+                        value={accommodationFormDraft.Approved_Capacity}
+                        onChange={(event) => setAccommodationFormDraft({ ...accommodationFormDraft, Approved_Capacity: event.target.value })}
+                        disabled={saving}
+                      />
+                    </label>
+                  </div>
+                  {accommodationFormError && <p className="form-error" role="alert">{accommodationFormError}</p>}
+                  <div className="accommodation-editor-actions">
+                    <button className="button button-outline" type="button" onClick={closeAccommodationEditor} disabled={saving}>Cancel</button>
+                    <button className="button button-save" type="submit" disabled={saving}>Queue {editingAccommodationUnitId ? 'update' : 'accommodation'}</button>
+                  </div>
+                </form>
+              )}
+              <section className="accommodation-change-queue" aria-label="Pending accommodation changes">
+                <h3>Pending changes ({pendingAccommodationCount})</h3>
+                {accommodationChanges.length ? (
+                  <ul>
+                    {accommodationChanges.map((change) => (
+                      <li key={change.id}>
+                        <span><strong>{change.action === 'create' ? 'New' : 'Update'}</strong> — {change.values.UnitID}: {change.values.Accommodation_Name || change.values.Property_Name || 'Accommodation'}</span>
+                        <button className="remove-worker" type="button" onClick={() => removeAccommodationChange(change.id)} disabled={saving}>Remove</button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : <p className="worker-empty">No accommodation changes queued.</p>}
+              </section>
+              <h3 className="accommodation-existing-heading">Current accommodations</h3>
+              {accommodations ? (
+                accommodations.length ? (
+                  <div className="flight-csv-table-wrap">
+                    <table className="flight-csv-table accommodation-table">
+                      <thead>
+                        <tr>
+                          {ACCOMMODATION_COLUMNS.map((column) => <th key={column.field}>{column.title}</th>)}
+                          <th>Action</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {accommodations.map((accommodation, index) => (
+                          <tr key={`${accommodationValue(accommodation.UnitID)}-${index}`}>
+                            {ACCOMMODATION_COLUMNS.map((column) => (
+                              <td key={column.field}>{displayAccommodationCell(accommodation[column.field])}</td>
+                            ))}
+                            <td><button className="button button-outline" type="button" onClick={() => beginAccommodationEdit(accommodation)} disabled={saving}>Edit</button></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : <p className="worker-empty">No accommodation records were provided.</p>
+              ) : null}
             </div>
           </div>
         ) : activeTabDefinition?.category === 'accommodation' ? (
@@ -1847,7 +2354,7 @@ function App() {
       {/* Save all pending edits and show their current save/submission status. */}
       <div className="save-bar">
         <span>{saveNotice || (pendingChangeCount
-          ? `${changeCount} employee change${changeCount === 1 ? '' : 's'} and ${unsavedWorkerCount} new worker request${unsavedWorkerCount === 1 ? '' : 's'} ready to save`
+          ? `${changeCount} employee change${changeCount === 1 ? '' : 's'}, ${unsavedWorkerCount} new worker request${unsavedWorkerCount === 1 ? '' : 's'}, ${pendingAccommodationCount} accommodation change${pendingAccommodationCount === 1 ? '' : 's'}, and ${pendingRollCallCount} roll call selection change${pendingRollCallCount === 1 ? '' : 's'} ready to send`
           : 'No changes to send yet')}</span>
         <button className="button button-save" type="button" onClick={saveChanges} disabled={!ready || pendingChangeCount === 0 || saving}>
           {saving ? 'Saving changes...' : 'Save for Review'} <span aria-hidden="true">↗</span>
