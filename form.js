@@ -56,6 +56,7 @@ const FIELD_IDS = Object.freeze({
       referrer: 156,
       phoneNumber: 157,
       email: 158,
+      tempEmployeeNumber: 176,
     },
   },
 });
@@ -1175,10 +1176,54 @@ async function appendEmployeeRequestsToOutputTable(requests, flightOnly = false)
   return requests.length;
 }
 
+function allocateTempEmployeeNumbers(outputRows, count) {
+  const existingNumbers = new Set();
+  let nextNumber = 1;
+  for (const row of outputRows) {
+    const tempEmployeeNumberEntry = Object.entries(row).find(([name]) =>
+      name.replace(/[^a-z0-9]/gi, "").toLowerCase() ===
+        "tempemployeenumber",
+    );
+    const value = String(tempEmployeeNumberEntry?.[1] ?? "").trim();
+    if (!value) continue;
+    existingNumbers.add(value);
+    const match = /^T(\d+)$/.exec(value);
+    if (!match) continue;
+    const number = Number(match[1]);
+    if (Number.isSafeInteger(number)) {
+      nextNumber = Math.max(nextNumber, number + 1);
+    }
+  }
+
+  const identifiers = [];
+  for (let index = 0; index < count; index++) {
+    if (!Number.isSafeInteger(nextNumber)) {
+      throw new Error("Cannot allocate a unique temporary employee number.");
+    }
+    let identifier = `T${nextNumber}`;
+    while (existingNumbers.has(identifier)) {
+      nextNumber++;
+      if (!Number.isSafeInteger(nextNumber)) {
+        throw new Error("Cannot allocate a unique temporary employee number.");
+      }
+      identifier = `T${nextNumber}`;
+    }
+    identifiers.push(identifier);
+    existingNumbers.add(identifier);
+    nextNumber++;
+  }
+  return identifiers;
+}
+
 async function appendAdditionalWorkerRequestsToOutputTable(requests, trackForRemoval = true) {
   if (requests.length === 0) return 0;
 
-  const firstIndex = readAdditionalWorkerOutputTable().rows.length;
+  const outputRows = readAdditionalWorkerOutputTable().rows;
+  const firstIndex = outputRows.length;
+  const tempEmployeeNumbers = allocateTempEmployeeNumbers(
+    outputRows,
+    requests.length,
+  );
   await LFForm.addRow(
     { fieldId: FIELD_IDS.additionalWorkerOutput.table },
     requests.length,
@@ -1195,6 +1240,7 @@ async function appendAdditionalWorkerRequestsToOutputTable(requests, trackForRem
       ["rate", FIELD_IDS.additionalWorkerOutput.columns.rate, request.Rate],
       ["firstName", FIELD_IDS.additionalWorkerOutput.columns.firstName, request.FirstName],
       ["lastName", FIELD_IDS.additionalWorkerOutput.columns.lastName, request.LastName],
+      ["tempEmployeeNumber", FIELD_IDS.additionalWorkerOutput.columns.tempEmployeeNumber, tempEmployeeNumbers[offset]],
       ["status", FIELD_IDS.additionalWorkerOutput.columns.status, requestTextOrDefault(request.Status, "Pending")],
       ["referrer", FIELD_IDS.additionalWorkerOutput.columns.referrer, request.Referrer],
       ["phoneNumber", FIELD_IDS.additionalWorkerOutput.columns.phoneNumber, request.PhoneNumber],

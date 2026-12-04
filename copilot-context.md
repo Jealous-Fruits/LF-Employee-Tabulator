@@ -65,7 +65,7 @@ Runtime data is message payload data, not a browser database or persisted applic
 - **Flight row:** employee number plus flight number, carrier, origin, destination, combined LF DateTime, and request/farm/arrival values.
 - **Temporary worker:** session-local row ID and negative employee number; Worksite, Role, Work Program, Rate, optional paired First Name/Last Name, Referrer, optional phone/email, and saved state.
 - **Current worker request:** row read from the pending requests table at root `160` (ready trigger `170`, Status field `175`), keyed by its unique negative `EmployeeNumber`. Its Status is displayed in Additional Workers; the row is also appended to the Employee Requests grid with unknown employee-only fields blank.
-- **Additional-worker output:** table root `151`; Worksite `152`, Role `153`, Rate `154`, First Name `155`, Referrer `156`, Phone Number `157`, Email `158`, Work Program `159`, Last Name `163`, and Status `174`. New requests are initialized as `Pending`; existing request Status values are preserved when saved. Negative employee numbers are kept only as in-session identifiers; the table has no stable row key.
+- **Additional-worker output:** table root `151`; Worksite `152`, Role `153`, Rate `154`, First Name `155`, Referrer `156`, Phone Number `157`, Email `158`, Work Program `159`, Last Name `163`, Status `174`, and TempEmployeeNumber `176`. New requests are initialized as `Pending`; existing request Status values are preserved when saved. Each appended row receives a `T{integer}` identifier, allocated uniquely against existing table values.
 - **Accommodation record:** unit ID, property/accommodation name, type, address, status, ownership, rental dates, units, rooms, and approved capacity.
 - **Save bundle:** schema v3 `employee-request:save` with `operationId` and component requests for employee requests, additional workers, roll-call accommodations, and optional accommodation-management changes. The bridge accepts v2 for legacy compatibility, but requires current additional-worker fields and validation.
 - **Local bookkeeping:** dirty row snapshots, original flight snapshots, save operation state, retry operation/fingerprint, and review-summary state live in React refs/state or form-script memory.
@@ -92,7 +92,7 @@ Only the Laserfiche form persists data. The page does not use browser storage or
 3. **Additional worker and accommodation edits**
    - Bulk worker actions generate session-local negative employee numbers.
    - Pending worker requests are read from root `160`, shown read-only in the Current Requests section, and included in the Employee Requests grid with blank employee-only data. Saving a negative-number row routes worker details to table `151`; if flight details are present, its employee number and flight fields are also written to table `71`. Nonnegative employee rows continue to table `71`.
-   - The output table has no persisted employee/request identifier. Pending worker rows are appended to table `151`; repeated saves of the same pending request can create duplicate output rows.
+   - Pending worker rows are appended to table `151`; `TempEmployeeNumber` identifies each written row, but the bridge does not update existing rows by that identifier, so repeated saves can create duplicate output rows.
    - Roll-call toggles track Unit ID selections and differences from the form baseline.
    - Accommodation Management queues create/update drafts locally; it currently has no write destination.
 
@@ -115,7 +115,7 @@ Only the Laserfiche form persists data. The page does not use browser storage or
 - Worker Accommodation and Reservations are placeholders.
 - Accommodation Management changes are intentionally not persisted; the page can queue and transmit them, but `form.js` discards them.
 - The additional-worker table has no stable request ID; saved-row removal relies on an in-memory mapping from the negative temporary employee number to its table row index.
-- Pending requests sourced from table `160` have a negative identifier for page-side identity, but table `151` does not persist that identifier. Routing a saved pending request to table `151` is append-only, so the bridge cannot update or deduplicate a previously saved request.
+- Pending requests sourced from table `160` have a negative identifier for page-side identity. Table `151` now persists a separate `TempEmployeeNumber`, but saved-row removal and update behavior still rely on in-memory row indices; writes remain append-only.
 - Saved standard employee rows cannot be removed from the page; only saved temporary-worker rows can be removed.
 - Legacy top-level save/init aliases and flat save `requests` remain for separate form/page deployment compatibility.
 - `formTables.ts` duplicates the frontend's consumption contract at the app boundary; keep expected table fields synchronized with the feature grids and mappings.
