@@ -13,7 +13,7 @@ The app requires an embedded Laserfiche form to provide employee, worksite, flig
 
 ## Source organization
 
-`src/App.tsx` coordinates the Laserfiche message lifecycle and shared save state. Feature-specific UI and data transformations live under `src/features/`, shared types live in `src/types.ts`, tab access is configured in `src/config/tabs.ts`, and request-status policy lives in `src/process/`. Vite bundles these TypeScript modules into the hosted static assets; this does not add separate hosting requirements.
+`src/App.tsx` coordinates the Laserfiche message lifecycle and shared save state. Feature-specific UI and data transformations live under `src/features/`, shared types live in `src/types.ts`, tab access is configured in `src/config/tabs.ts`, Laserfiche table labels and frontend field mappings are configured in `src/config/formTables.ts`, and request-status policy lives in `src/process/`. Vite bundles these TypeScript modules into the hosted static assets; this does not add separate hosting requirements.
 
 ## Deploy to GitHub Pages
 
@@ -25,7 +25,7 @@ The live site URL is <https://jealous-fruits.github.io/LF-Employee-Tabulator/>. 
 
 Embed one hosted page at <https://jealous-fruits.github.io/LF-Employee-Tabulator/>. The URL does not use a `view` parameter; the supplied Role determines which fields are editable.
 
-The form script reads employees from table field `93`, worksite choices from field `112`, Role from field `110`, employee PII from table field `123`, employee workprograms from table field `124`, accommodation definitions from table field `134`, and active flight details from fields `100` through `105`. The lookup-done signals for the PII and workprogram tables are fields `128` and `129`; the employee table-ready signal is field `97`. Accommodation readiness is signaled by a debounced change to the table's last column, field `147`. Fields `107`, `109`, and `108` provide request status, farm, and preferred arrival/departure date for the flight rows. Fields `106` and `117` are not accessed.
+The form script reads employees from table `93`, worksite choices from table `112`, Role from field `110`, employee PII from table `123`, employee workprograms from table `124`, accommodation definitions from table `134`, and active flight details from table `99`. The lookup-done signals for the PII and workprogram tables are fields `128` and `129`; the employee table-ready signal is field `97`. Accommodation readiness is signaled by a debounced change to the table's last column, field `147`. Flight table columns are read from the table root, rather than as separate field reads. Child field IDs remain in the bridge only where needed for readiness or writes.
 
 The grid displays employee number, name, Work Program, current status, request status, worksite, preferred arrival/departure, and the employee's active flight number, carrier, destination, date, and time. Birthdate is displayed to HR users only. Work Program and Birthdate are read-only. The Origin column is hidden but its data remains in the request rows and save flow. Only one active flight record is maintained per employee. Request Status, worksite, and preferred date are per employee; edits to a flight's carrier, route, date, or time update all displayed employees using that flight number.
 
@@ -54,35 +54,47 @@ The employee grid labels the employee's existing status as **Status** and the re
 
 The hosted iframe is already embedded in the form. The LFForm sandbox sends `employee-tabulator:hello` to child frames using the exact hosted origin as `targetOrigin`, retrying for up to 60 seconds. The hosted page accepts messages only from `https://sandbox-forms.laserfiche.ca`, replies to the hello sender with `employee-tabulator:ready`, then accepts init and save acknowledgements only from that same sandbox window. Messages back to Laserfiche target the sandbox origin; the page does not use `window.parent` as the data channel.
 
-The page receives one versioned `employee-tabulator:init` payload. Tab data is built by named form-side functions after the required table-ready signals arrive. The legacy top-level aliases are retained temporarily so the page and form script can be deployed separately:
+The page receives one versioned `employee-tabulator:init` payload. Version 3 sends raw table rows keyed by Laserfiche labels, plus each table's column labels, attribute names, component types, and field IDs. `src/config/formTables.ts` is the app-side source of truth for mapping those labels to displayed fields and checking expected columns. The app replies with missing/unexpected-column diagnostics; the bridge logs the report in the Laserfiche form console. Empty tables are reported as unverifiable rather than as missing every expected column. The app accepts legacy version 2 packages during rollout; deploy the app before updating the embedded form script. Tab data is built by named form-side functions after the required table-ready signals arrive. The legacy top-level aliases are retained temporarily so the page and form script can be deployed separately:
 
 ```js
 {
   type: "employee-tabulator:init",
-  schemaVersion: 2,
+  schemaVersion: 3,
   data: {
     role: "HR",
-    shared: { worksites: ["North Farm", "South Farm"] },
+    shared: { worksites: [{ Farm: "North Farm" }, { Farm: "South Farm" }] },
     tabs: {
       employeeRequests: {
-        employees: [{ Employee_Number: "4790", FullName: "Diaz Rodriguez, Camila", Status: "Active" }],
-        flights: [{ Employee_Number: "4790", Request_Status: "Requested", Farm: "North Farm", Flight_Number: "AC123" }],
+        employees: [{ EmployeeNumber: "4790", FullName: "Diaz Rodriguez, Camila", Status: "Active" }],
+        employeePii: [{ EmployeeNumber: "4790", Birthdate: "1990-01-01" }],
+        employeeWorkprograms: [{ EmployeeNumber: "4790", Workprogram: "Canadian" }],
+        flights: [{ EmployeeNumber: "4790", RequestStatus: "Requested", Farm: "North Farm", FlightNumber: "AC123" }],
       },
       additionalWorkers: {},
       accommodationOverview: {
-        accommodations: [{ UnitID: "UNIT-01", Accommodation_Name: "North House", Approved_Capacity: "24" }],
+        accommodations: [{ UnitID: "UNIT-01", AccommodationName: "North House", ApprovedCapacity: "24" }],
       },
       flightEntry: {},
     },
+    tableColumns: {
+      employees: {
+        rowCount: 1,
+        columns: [{ label: "EmployeeNumber", attributeName: "EmployeeNumber", componentType: "SingleLine", fieldId: 98 }],
+      },
+      flights: {
+        rowCount: 1,
+        columns: [{ label: "FlightNumber", attributeName: "FlightNumber", componentType: "SingleLine", fieldId: 101 }],
+      },
+    },
     Role: "HR",
-    employees: [{ Employee_Number: "4790", FullName: "Diaz Rodriguez, Camila", Status: "Active" }],
-    worksites: ["North Farm", "South Farm"],
-    flights: [{ Employee_Number: "4790", Request_Status: "Requested", Farm: "North Farm", Flight_Number: "AC123" }],
+    employees: [{ EmployeeNumber: "4790", FullName: "Diaz Rodriguez, Camila", Status: "Active" }],
+    worksites: [{ Farm: "North Farm" }, { Farm: "South Farm" }],
+    flights: [{ EmployeeNumber: "4790", RequestStatus: "Requested", Farm: "North Farm", FlightNumber: "AC123" }],
   },
 }
 ```
 
-The required data components are employee table `93` (ready signal `97`), employee PII `123` (ready signal `128`, HR only), employee Work Programs `124` (ready signal `129`), accommodation table `134` (debounced last-column signal `147`), flight fields `100`-`109` (lookup-ready field `101`), worksites `112`, and role `110`. The form logs the required component names/field IDs at startup and a component-ready message as each signal arrives. Until the initial package is sent, it logs the remaining components every 10 seconds. It does not log the row contents. Employee records are joined by employee number; `Workprogram` is included for both roles, while `Birthdate` is read and included only for HR. The package builder omits tabs the current role cannot access.
+The required data components are employee table `93` (ready signal `97`), employee PII `123` (ready signal `128`, HR only), employee Work Programs `124` (ready signal `129`), accommodation table `134` (debounced last-column signal `147`), flight table `99` (lookup-ready field `101`), worksites `112`, and role `110`. The form logs the required component names/field IDs at startup and a component-ready message as each signal arrives. Until the initial package is sent, it logs the remaining components every 10 seconds. It does not log row contents. The app maps table labels according to `src/config/formTables.ts`, joins employee, PII, and work-program rows by employee number, and includes Birthdate only for HR. The package builder omits tabs the current role cannot access.
 
 Autocomplete suggestions include flights with a future date and flights today only when their time is still ahead; past or undated flights are not suggested. Existing flight data remains available for lookup if a number is entered manually. Selecting an existing flight number fills its carrier, route, and date/time; entering a new number clears those details for manual entry. Date/time values use the LFForm DateTime shape `{ dateStr, timeStr? }`.
 

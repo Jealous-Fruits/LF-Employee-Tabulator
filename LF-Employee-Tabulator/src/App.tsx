@@ -5,6 +5,7 @@ import type { CellComponent, ColumnDefinition, RowComponent } from 'tabulator-ta
 import { isBookedRequestStatus } from './process/requestStatus'
 import type { UserRole } from './process/requestStatus'
 import { buildVisibleTabs, TAB_DEFINITIONS } from './config/tabs'
+import { compareFormTableColumns } from './config/formTables'
 import {
   ACCOMMODATION_OWNERSHIP_OPTIONS,
   ACCOMMODATION_STATUS_OPTIONS,
@@ -304,11 +305,25 @@ function App() {
         schemaVersion?: unknown
         data?: Record<string, unknown>
       }
-      if (payload.schemaVersion != null && payload.schemaVersion !== 2) {
+      if (
+        payload.schemaVersion != null &&
+        payload.schemaVersion !== 2 &&
+        payload.schemaVersion !== 3
+      ) {
         setReady(false)
         setMessage(`Unsupported employee data schema version: ${String(payload.schemaVersion)}.`)
         return
       }
+      ;(event.source as Window).postMessage(
+        {
+          type: 'employee-tabulator:table-schema-report',
+          report: compareFormTableColumns(
+            payload.data?.tableColumns,
+            payload.data?.role ?? payload.data?.Role,
+          ),
+        },
+        LF_SANDBOX_ORIGIN,
+      )
       const initData = buildEmployeeRequestsInitData(payload.data ?? {})
       // Validate and normalize the initial form payload before enabling the grid.
       const employeeRows = initData.employees

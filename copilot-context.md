@@ -20,6 +20,7 @@ Laserfiche form
 - **Host page:** React 19, TypeScript, Vite, Tabulator 6.5.
 - **Entry points:** `LF-Employee-Tabulator/src/main.tsx` mounts `App.tsx`.
 - **Application composition:** `LF-Employee-Tabulator/src/App.tsx` coordinates shared state, the Laserfiche message lifecycle, and cross-feature save/submission behavior. Feature UI and domain helpers are kept in `src/features/`.
+- **Form-table contract:** `LF-Employee-Tabulator/src/config/formTables.ts` is the app-side source of truth for expected Laserfiche table columns, accepted Laserfiche labels, and canonical UI row fields. Keep its contracts aligned with displayed feature columns.
 - **Laserfiche bridge:** repository-root `form.js` reads/writes form fields and tables, validates save components, coordinates retries, updates the submission summary, and gates form submission.
 - **Deployment:** GitHub Pages via `.github/workflows/pages.yml`; Vite uses `/LF-Employee-Tabulator/` as the production base and `/` locally.
 - **Trust boundary:** page assets are public, but runtime employee data is exchanged only through the authorized iframe session. Messages are pinned to `https://sandbox-forms.laserfiche.ca` and `https://jealous-fruits.github.io/LF-Employee-Tabulator/`.
@@ -42,6 +43,7 @@ Main repository surfaces:
 - `LF-Employee-Tabulator/src/App.tsx`: application shell and cross-feature/Laserfiche orchestration
 - `LF-Employee-Tabulator/src/types.ts`: shared row, message, tab, and feature types
 - `LF-Employee-Tabulator/src/config/tabs.ts`: role-aware tab definitions
+- `LF-Employee-Tabulator/src/config/formTables.ts`: table label aliases, row normalization, and schema comparison
 - `LF-Employee-Tabulator/src/features/employeeRequests/`: employee row mapping/snapshots, flight helpers, Tabulator columns/editors, and employee grid panel
 - `LF-Employee-Tabulator/src/features/additionalWorkers/`: additional-worker payload/options and request panel
 - `LF-Employee-Tabulator/src/features/flightEntry/`: local CSV parsing, CSV state hook, and preview panel
@@ -65,6 +67,7 @@ Runtime data is message payload data, not a browser database or persisted applic
 - **Accommodation record:** unit ID, property/accommodation name, type, address, status, ownership, rental dates, units, rooms, and approved capacity.
 - **Save bundle:** schema v2 `employee-request:save` with `operationId` and component requests for employee requests, additional workers, roll-call accommodations, and optional accommodation-management changes. A temporary flat `requests` alias retains legacy bridge compatibility.
 - **Local bookkeeping:** dirty row snapshots, original flight snapshots, save operation state, retry operation/fingerprint, and review-summary state live in React refs/state or form-script memory.
+- **Form table package:** `form.js` sends init schema v3 raw table rows keyed by Laserfiche labels and `tableColumns` metadata (`label`, `attributeName`, `componentType`, `fieldId`, and row count). The app also accepts legacy v2 packages during rollout. It maps labels to canonical row fields and checks the received columns against its configured contracts. Empty tables are reported as unverifiable, not as missing every column.
 
 Only the Laserfiche form persists data. The page does not use browser storage or a backend. A reload loses unsaved and temporary-worker state and the in-memory review summary.
 
@@ -74,7 +77,7 @@ Only the Laserfiche form persists data. The page does not use browser storage or
    - `form.js` discovers the hosted frame and sends a hello retry loop.
    - The page replies ready, validates the origin/source, then receives one versioned init payload.
    - The bridge waits for required employee, PII, work-program, accommodation, flight, worksite, and role readiness signals.
-   - The page validates role and arrays, joins employee/flights by employee number, and initializes Tabulator.
+   - The bridge packages raw rows keyed by Laserfiche labels and column metadata. The page maps labels using `src/config/formTables.ts`, joins employee, PII, and work-program rows, compares received columns with expected contracts, and returns a schema report to the bridge for logging. The app accepts init schema v2 for rollout compatibility; deploy the app before the v3 form script.
 
 2. **Role-based employee edit**
    - Manager and HR transitions are centralized in `src/process/requestStatus.ts`; the current matrix is in `src/process/request-status-matrix.md`.
@@ -108,6 +111,7 @@ Only the Laserfiche form persists data. The page does not use browser storage or
 - Position is included for additional-worker requests but has no configured output-table destination.
 - Saved standard employee rows cannot be removed from the page; only saved temporary-worker rows can be removed.
 - Legacy top-level save/init aliases and flat save `requests` remain for separate form/page deployment compatibility.
+- `formTables.ts` duplicates the frontend's consumption contract at the app boundary; keep expected table fields synchronized with the feature grids and mappings.
 - The `Status` and `Request_Status` concepts are normalized through ad hoc field fallbacks and snapshots.
 - Role authorization is enforced by client UI and form bridge validation, not a server service.
 - Review summaries are session-only and lost on reload.

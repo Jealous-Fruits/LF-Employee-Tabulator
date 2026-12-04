@@ -7,19 +7,17 @@ const FIELD_IDS = Object.freeze({
   employeeWorkprogramsReady: 129,
   accommodations: 134,
   accommodationsReady: 147,
+  accommodationColumns: {
+    unitId: 135,
+    propertyName: 136,
+    accommodationName: 137,
+  },
   rollCallTable: 148,
   rollCallUnitId: 149,
   sectionsActioned: 150,
   flight: {
-    employeeNumber: 100,
+    table: 99,
     number: 101,
-    carrier: 102,
-    origin: 103,
-    destination: 104,
-    date: 105,
-    request_status: 107,
-    requested_arrival: 108,
-    farm: 109,
   },
   request: {
     role: 110,
@@ -42,13 +40,10 @@ const FIELD_IDS = Object.freeze({
       workprogram: 132,
       referrer: 133,
     },
-    flightStatus: 107,
-    flightFarm: 109,
-    requestedArrival: 108,
   },
 });
 
-const MESSAGE_SCHEMA_VERSION = 2;
+const MESSAGE_SCHEMA_VERSION = 3;
 const SECTION_ACTIONED_OPTIONS = [
   "Rehire",
   "Flight",
@@ -63,17 +58,7 @@ const DATA_COMPONENTS = Object.freeze({
   employeeWorkprograms: { valueFieldId: FIELD_IDS.employeeWorkprograms, readyFieldId: FIELD_IDS.employeeWorkprogramsReady },
   accommodations: { valueFieldId: FIELD_IDS.accommodations, readyFieldId: FIELD_IDS.accommodationsReady },
   flightTable: {
-    valueFieldIds: [
-      FIELD_IDS.flight.employeeNumber,
-      FIELD_IDS.flight.number,
-      FIELD_IDS.flight.carrier,
-      FIELD_IDS.flight.origin,
-      FIELD_IDS.flight.destination,
-      FIELD_IDS.flight.date,
-      FIELD_IDS.request.flightStatus,
-      FIELD_IDS.request.flightFarm,
-      FIELD_IDS.request.requestedArrival,
-    ],
+    valueFieldId: FIELD_IDS.flight.table,
     readyFieldId: FIELD_IDS.flight.number,
   },
   worksites: { valueFieldId: FIELD_IDS.request.farmTable, readyFieldId: FIELD_IDS.request.farmTable },
@@ -102,28 +87,53 @@ function debounce(func, delay = 500) {
   };
 }
 
-function toTabulatorData(input) {
-  const records = Array.isArray(input) ? input : [input];
+function toTabulatorData(input, tableName) {
+  const records = Array.isArray(input)
+    ? input
+    : input == null || input === ""
+      ? []
+      : [input];
 
   const componentsByRow = records.map((record) =>
     Object.values(record ?? {}).filter(
       (item) =>
         item &&
         typeof item === "object" &&
-        item.settings?.label &&
+        item.settings &&
         Object.hasOwn(item, "data"),
     ),
   );
 
   const columnMap = new Map();
-
+  const discoveredColumns = new Map();
   for (const components of componentsByRow) {
     for (const component of components) {
-      const { label, attributeName } = component.settings;
-      const field = attributeName || label;
+      const { label, attributeName, componentType } = component.settings;
+      const fieldId = component.fieldId ?? component.settings.fieldId;
+      const numericFieldId = Number(fieldId);
+      const columnLabel = String(label ?? "");
+      const field = columnLabel || String(attributeName ?? "") ||
+        `Unlabeled_${fieldId ?? "column"}`;
+      const type = String(componentType || component.componentType || "Unknown");
+      const descriptor = {
+        label: columnLabel,
+        attributeName: String(attributeName ?? ""),
+        componentType: type,
+        fieldId: fieldId != null && Number.isInteger(numericFieldId)
+          ? numericFieldId
+          : null,
+      };
+      const descriptorKey = JSON.stringify(descriptor);
+      if (!discoveredColumns.has(descriptorKey)) {
+        discoveredColumns.set(descriptorKey, descriptor);
+      }
 
       if (!columnMap.has(field)) {
-        columnMap.set(field, { title: label, field });
+        columnMap.set(field, {
+          title: columnLabel || field,
+          field,
+          fieldId: descriptor.fieldId,
+        });
       }
     }
   }
@@ -133,15 +143,29 @@ function toTabulatorData(input) {
     const row = Object.fromEntries(columns.map(({ field }) => [field, ""]));
 
     for (const component of components) {
-      const field =
-        component.settings.attributeName || component.settings.label;
+      const { label, attributeName, fieldId } = component.settings;
+      const componentFieldId = component.fieldId ?? fieldId;
+      const field = String(label ?? "") || String(attributeName ?? "") ||
+        `Unlabeled_${componentFieldId ?? "column"}`;
       row[field] = component.data ?? "";
     }
 
     return row;
   });
 
-  return { columns, rows };
+  const columnMetadata = [...discoveredColumns.values()];
+  if (activeTableColumnReport) {
+    activeTableColumnReport[tableName] = {
+      rowCount: records.length,
+      columns: columnMetadata,
+    };
+  }
+  console.info("[LF bridge] table columns read", {
+    table: tableName,
+    columns: columnMetadata.map(({ label }) => label),
+  });
+
+  return { columns, columnMetadata, rows };
 }
 
 const TABULATOR_ORIGIN = "https://jealous-fruits.github.io";
@@ -156,6 +180,7 @@ let saveInProgress = false;
 let submissionBlocked = false;
 let pendingReviewRequests = [];
 let pendingRollCallAccommodations = [];
+let activeTableColumnReport = null;
 let legacySaveSequence = 0;
 const receivedDataComponents = new Set();
 const completedSaveOperations = new Map();
@@ -252,75 +277,16 @@ console.info("[LF bridge] script started", {
   parentFrameCount: window.parent.frames.length,
 });
 
-function readTableColumn(fieldId) {
-  const value = LFForm.getFieldValues({ fieldId });
-  if (Array.isArray(value)) return value;
-  return value == null ? [] : [value];
-}
-
 function readFlightRows() {
-  const fields = {
-    Employee_Number: readTableColumn(FIELD_IDS.flight.employeeNumber),
-    Flight_Number: readTableColumn(FIELD_IDS.flight.number),
-    Flight_Carrier: readTableColumn(FIELD_IDS.flight.carrier),
-    Flight_Origin: readTableColumn(FIELD_IDS.flight.origin),
-    Flight_Destination: readTableColumn(FIELD_IDS.flight.destination),
-    Flight_Date: readTableColumn(FIELD_IDS.flight.date),
-    Request_Status: readTableColumn(FIELD_IDS.request.flightStatus),
-    Farm: readTableColumn(FIELD_IDS.request.flightFarm),
-    Requested_Arrival: readTableColumn(FIELD_IDS.request.requestedArrival),
-  };
-  const rowCount = Math.max(
-    0,
-    ...Object.values(fields).map((values) => values.length),
-  );
-
-  return Array.from({ length: rowCount }, (_, index) =>
-    Object.fromEntries(
-      Object.entries(fields).map(([field, values]) => [
-        field,
-        values[index] ?? "",
-      ]),
-    ),
-  );
+  const rawValues = LFForm.getFieldValues({ fieldId: FIELD_IDS.flight.table });
+  return toTabulatorData(rawValues, "flights").rows;
 }
 
 function readEmployeeRows() {
   const employeeTable = LFForm.getFieldValues({
     fieldId: FIELD_IDS.employeeTable,
   });
-  return toTabulatorData(employeeTable).rows.map((row) => ({
-    Employee_Number: tableValue(row, [
-      "Employee_Number",
-      "EmployeeNumber",
-      "employeenumber",
-      "employeeNumber",
-      "Employee Number",
-    ]),
-    FullName: row.FullName ?? "",
-    Status: row.Status ?? "",
-  }));
-}
-
-function tableValue(row, names) {
-  for (const name of names) {
-    if (!Object.hasOwn(row, name)) continue;
-    const value = row[name];
-    if (value != null && String(value).trim()) return value;
-  }
-  return "";
-}
-
-function tableComponentValue(record, fieldId) {
-  if (!record || typeof record !== "object") return "";
-  const component = Object.values(record).find(
-    (item) =>
-      item &&
-      typeof item === "object" &&
-      Number(item.fieldId) === fieldId &&
-      Object.hasOwn(item, "data"),
-  );
-  return component?.data ?? "";
+  return toTabulatorData(employeeTable, "employees").rows;
 }
 
 function tableFieldText(value) {
@@ -334,88 +300,59 @@ function normalizeUnitId(value) {
   return tableFieldText(value).toLocaleLowerCase();
 }
 
-function normalizeEmployeeNumber(value) {
-  return String(value ?? "").trim();
-}
-
 function readEmployeePiiRows() {
   const rawValues = LFForm.getFieldValues({ fieldId: FIELD_IDS.employeePii });
-  const rows = toTabulatorData(rawValues).rows;
-  return rows.map((row) => ({
-    Employee_Number: tableValue(row, [
-      "Employee_Number",
-      "EmployeeNumber",
-      "employeenumber",
-      "employeeNumber",
-      "Employee Number",
-    ]),
-    Birthdate: tableValue(row, [
-      "Birthdate",
-      "BirthDate",
-      "birthdate",
-      "Birth date",
-      "Birth_Date",
-    ]),
-  }));
+  return toTabulatorData(rawValues, "employeePii").rows;
 }
 
 function readEmployeeWorkprogramRows() {
   const rawValues = LFForm.getFieldValues({
     fieldId: FIELD_IDS.employeeWorkprograms,
   });
-  const rows = toTabulatorData(rawValues).rows;
-  return rows.map((row) => ({
-    Employee_Number: tableValue(row, [
-      "Employee_Number",
-      "EmployeeNumber",
-      "employeenumber",
-      "employeeNumber",
-      "Employee Number",
-    ]),
-    Workprogram: tableValue(row, [
-      "Workprogram",
-      "WorkProgram",
-      "workprogram",
-      "Work Program",
-    ]),
-  }));
+  return toTabulatorData(rawValues, "employeeWorkprograms").rows;
 }
 
-function readAccommodationRows() {
+function readAccommodationTable() {
   const rawValues = LFForm.getFieldValues({
     fieldId: FIELD_IDS.accommodations,
   });
-  const records = Array.isArray(rawValues)
-    ? rawValues
-    : rawValues == null
-      ? []
-      : [rawValues];
-  return records.map((record) => ({
-    UnitID: tableComponentValue(record, 135),
-    Property_Name: tableComponentValue(record, 136),
-    Accommodation_Name: tableComponentValue(record, 137),
-    Type: tableComponentValue(record, 138),
-    Address: tableComponentValue(record, 139),
-    Status: tableComponentValue(record, 140),
-    Ownership: tableComponentValue(record, 141),
-    Rental_Start: tableComponentValue(record, 143),
-    Rental_End: tableComponentValue(record, 144),
-    Units: tableComponentValue(record, 145),
-    Rooms: tableComponentValue(record, 146),
-    Approved_Capacity: tableComponentValue(record, 147),
-  }));
+  return toTabulatorData(rawValues, "accommodations");
 }
 
-function readRollCallAccommodationUnitIds() {
+function readRollCallTable() {
   const rawValues = LFForm.getFieldValues({
-    fieldId: FIELD_IDS.rollCallUnitId,
+    fieldId: FIELD_IDS.rollCallTable,
   });
-  const values = Array.isArray(rawValues)
-    ? rawValues
-    : rawValues == null
-      ? []
-      : [rawValues];
-  return values
+  return toTabulatorData(rawValues, "rollCall");
+}
+
+function readTableColumnValues(tableData, fieldId, tableName, allowMissing = false) {
+  const column = tableData.columns.find(
+    (candidate) => candidate.fieldId === fieldId,
+  );
+  if (!column) {
+    if (allowMissing) {
+      console.warn("[LF bridge] table is missing an internal field", {
+        table: tableName,
+        fieldId,
+      });
+      return tableData.rows.map(() => "");
+    }
+    throw new Error(
+      `The ${tableName} does not contain the configured field ID ${fieldId}.`,
+    );
+  }
+  return tableData.rows.map((row) => row[column.field] ?? "");
+}
+
+function readRollCallAccommodationUnitIds(allowMissingField = false) {
+  const table = readRollCallTable();
+  return readTableColumnValues(
+    table,
+    FIELD_IDS.rollCallUnitId,
+    "roll-call accommodation table",
+    allowMissingField,
+  )
     .map(tableFieldText)
     .filter((unitId, index, unitIds) =>
       Boolean(unitId) &&
@@ -425,34 +362,16 @@ function readRollCallAccommodationUnitIds() {
     );
 }
 
-function joinEmployeeDetails(employees, includeBirthdate) {
-  const birthdatesByEmployee = new Map();
-  if (includeBirthdate) {
-    for (const row of readEmployeePiiRows()) {
-      const employeeNumber = normalizeEmployeeNumber(row.Employee_Number);
-      if (employeeNumber) {
-        birthdatesByEmployee.set(employeeNumber, row.Birthdate);
-      }
-    }
-  }
-
-  const workprogramsByEmployee = new Map();
-  for (const row of readEmployeeWorkprogramRows()) {
-    const employeeNumber = normalizeEmployeeNumber(row.Employee_Number);
-    if (!employeeNumber || !String(row.Workprogram ?? "").trim()) continue;
-    workprogramsByEmployee.set(employeeNumber, row.Workprogram);
-  }
-
-  return employees.map((employee) => {
-    const employeeNumber = normalizeEmployeeNumber(employee.Employee_Number);
-    return {
-      ...employee,
-      Workprogram: workprogramsByEmployee.get(employeeNumber) ?? "",
-      ...(includeBirthdate
-        ? { Birthdate: birthdatesByEmployee.get(employeeNumber) ?? "" }
-        : {}),
-    };
+function readOutputEmployeeNumbers() {
+  const rawValues = LFForm.getFieldValues({
+    fieldId: FIELD_IDS.request.outputTable,
   });
+  const table = toTabulatorData(rawValues, "requestOutput");
+  return readTableColumnValues(
+    table,
+    FIELD_IDS.request.output.employeeNumber,
+    "employee request output table",
+  ).map(tableFieldText);
 }
 
 function readUserRole() {
@@ -516,35 +435,18 @@ async function updateSectionsActioned(updates) {
 }
 
 function buildSharedData() {
-  const farmValues = LFForm.getFieldValues({
-    fieldId: FIELD_IDS.request.farmTable,
-  });
-  const worksites = [
-    ...new Set(
-      (Array.isArray(farmValues) ? farmValues : [farmValues])
-        .map((farm) => {
-          if (typeof farm === "string") return farm.trim();
-          if (!farm || typeof farm !== "object") return "";
-          return String(
-            farm.Farm ??
-              farm.Farm_Name ??
-              farm.Name ??
-              farm.data ??
-              farm.value ??
-              "",
-          ).trim();
-        })
-        .filter(Boolean),
-    ),
-  ];
-
+  const worksites = toTabulatorData(
+    LFForm.getFieldValues({ fieldId: FIELD_IDS.request.farmTable }),
+    "worksites",
+  ).rows;
   return { worksites };
 }
 
 function buildEmployeeRequestsTabData(role) {
-  const employees = joinEmployeeDetails(readEmployeeRows(), role === "HR");
   return {
-    employees,
+    employees: readEmployeeRows(),
+    employeePii: role === "HR" ? readEmployeePiiRows() : [],
+    employeeWorkprograms: readEmployeeWorkprogramRows(),
     flights: readFlightRows(),
   };
 }
@@ -558,16 +460,35 @@ function buildFlightEntryTabData() {
 }
 
 function buildAccommodationOverviewTabData() {
-  const accommodations = readAccommodationRows();
-  const rollCallUnitIds = readRollCallAccommodationUnitIds();
+  const accommodationTable = readAccommodationTable();
+  const accommodations = accommodationTable.rows;
+  const rollCallUnitIds = readRollCallAccommodationUnitIds(true);
+  const unitIds = readTableColumnValues(
+    accommodationTable,
+    FIELD_IDS.accommodationColumns.unitId,
+    "accommodation table",
+    true,
+  );
+  const accommodationNames = readTableColumnValues(
+    accommodationTable,
+    FIELD_IDS.accommodationColumns.accommodationName,
+    "accommodation table",
+    true,
+  );
+  const propertyNames = readTableColumnValues(
+    accommodationTable,
+    FIELD_IDS.accommodationColumns.propertyName,
+    "accommodation table",
+    true,
+  );
   pendingRollCallAccommodations = rollCallUnitIds.map((unitId) => {
-    const accommodation = accommodations.find((record) =>
-      normalizeUnitId(record.UnitID) === normalizeUnitId(unitId),
+    const index = unitIds.findIndex((value) =>
+      normalizeUnitId(value) === normalizeUnitId(unitId),
     );
     return {
       UnitID: unitId,
-      Accommodation_Name: accommodation?.Accommodation_Name ?? "",
-      Property_Name: accommodation?.Property_Name ?? "",
+      Accommodation_Name: accommodationNames[index] ?? "",
+      Property_Name: propertyNames[index] ?? "",
     };
   });
   return { accommodations, rollCallUnitIds };
@@ -586,23 +507,31 @@ function buildTabsData(role) {
 }
 
 function buildInitialDataPackage(role) {
-  const shared = buildSharedData();
-  const tabs = buildTabsData(role);
-  const employeeRequests = tabs.employeeRequests;
-  return {
-    type: "employee-tabulator:init",
-    schemaVersion: MESSAGE_SCHEMA_VERSION,
-    data: {
-      role,
-      shared,
-      tabs,
-      // Keep these aliases while the iframe and form script are deployed separately.
-      Role: role,
-      employees: employeeRequests.employees,
-      worksites: shared.worksites,
-      flights: employeeRequests.flights,
-    },
-  };
+  const previousTableColumnReport = activeTableColumnReport;
+  const tableColumns = {};
+  activeTableColumnReport = tableColumns;
+  try {
+    const shared = buildSharedData();
+    const tabs = buildTabsData(role);
+    const employeeRequests = tabs.employeeRequests;
+    return {
+      type: "employee-tabulator:init",
+      schemaVersion: MESSAGE_SCHEMA_VERSION,
+      data: {
+        role,
+        shared,
+        tabs,
+        tableColumns,
+        // Keep these aliases while the iframe and form script are deployed separately.
+        Role: role,
+        employees: employeeRequests.employees,
+        worksites: shared.worksites,
+        flights: employeeRequests.flights,
+      },
+    };
+  } finally {
+    activeTableColumnReport = previousTableColumnReport;
+  }
 }
 
 function requiredDataComponents(role) {
@@ -911,14 +840,7 @@ function getSaveOperation(operationId, changes) {
 async function appendEmployeeRequestsToOutputTable(requests) {
   if (requests.length === 0) return 0;
 
-  const existingEmployeeNumbers = LFForm.getFieldValues({
-    fieldId: FIELD_IDS.request.output.employeeNumber,
-  });
-  const firstIndex = Array.isArray(existingEmployeeNumbers)
-    ? existingEmployeeNumbers.length
-    : existingEmployeeNumbers == null || existingEmployeeNumbers === ""
-      ? 0
-      : 1;
+  const firstIndex = readOutputEmployeeNumbers().length;
 
   await LFForm.addRow(
     { fieldId: FIELD_IDS.request.outputTable },
@@ -1070,14 +992,11 @@ function normalizeRollCallRequests(requests) {
 async function synchronizeRollCallAccommodationRows(requests) {
   const desired = normalizeRollCallRequests(requests);
   const desiredUnitIds = new Set(desired.map((request) => normalizeUnitId(request.UnitID)));
-  const rawExistingValues = LFForm.getFieldValues({
-    fieldId: FIELD_IDS.rollCallUnitId,
-  });
-  const existingValues = Array.isArray(rawExistingValues)
-    ? rawExistingValues
-    : rawExistingValues == null || rawExistingValues === ""
-      ? []
-      : [rawExistingValues];
+  const existingValues = readTableColumnValues(
+    readRollCallTable(),
+    FIELD_IDS.rollCallUnitId,
+    "roll-call accommodation table",
+  );
   const retainedUnitIds = new Set();
   const indicesToDelete = [];
   for (let index = 0; index < existingValues.length; index++) {
@@ -1222,14 +1141,7 @@ async function removeTemporaryWorkerRows(employeeNumbers) {
     throw new Error("Temporary worker removals require negative employee numbers.");
   }
 
-  const outputNumbers = LFForm.getFieldValues({
-    fieldId: FIELD_IDS.request.output.employeeNumber,
-  });
-  const outputRows = Array.isArray(outputNumbers)
-    ? outputNumbers
-    : outputNumbers == null || outputNumbers === ""
-      ? []
-      : [outputNumbers];
+  const outputRows = readOutputEmployeeNumbers();
   const requestedSet = new Set(requestedNumbers);
   const matchingIndices = outputRows
     .map((value, index) => ({ value: String(value ?? "").trim(), index }))
@@ -1277,13 +1189,46 @@ async function updateActionedSectionsAfterSave(role, changes, componentResults) 
 }
 
 async function updateRequestActionedSectionFromOutput() {
-  const hasRequestRows = readTableColumn(
-    FIELD_IDS.request.output.employeeNumber,
-  ).some((value) => Boolean(tableFieldText(value)));
+  const hasRequestRows = readOutputEmployeeNumbers()
+    .some((value) => Boolean(tableFieldText(value)));
   await updateSectionsActioned({
     [requestActionSection(readUserRole())]: hasRequestRows,
   });
 }
+
+window.addEventListener("message", (event) => {
+  if (
+    event.origin !== TABULATOR_ORIGIN ||
+    event.source !== tabulatorWindow ||
+    event.data?.type !== "employee-tabulator:table-schema-report"
+  ) {
+    return;
+  }
+
+  const report = event.data.report;
+  if (!report || typeof report !== "object") {
+    console.error("[LF bridge] received an invalid table schema report from the app");
+    return;
+  }
+  if (report.metadataMissing) {
+    console.warn("[LF bridge] app did not receive table column metadata");
+  } else {
+    const mismatches = Array.isArray(report.tables) ? report.tables : [];
+    const unverifiedTables = Array.isArray(report.unverifiedTables)
+      ? report.unverifiedTables
+      : [];
+    if (mismatches.length > 0) {
+      console.warn("[LF bridge] app reported table column mismatches", mismatches);
+    } else {
+      console.info("[LF bridge] app table column check passed");
+    }
+    if (unverifiedTables.length > 0) {
+      console.info("[LF bridge] app could not verify columns in empty tables", {
+        tables: unverifiedTables,
+      });
+    }
+  }
+});
 
 window.addEventListener("message", (event) => {
   if (event.data?.type !== "employee-tabulator:ready") return;

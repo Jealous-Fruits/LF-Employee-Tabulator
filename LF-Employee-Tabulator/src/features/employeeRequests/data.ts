@@ -8,6 +8,7 @@ import type {
 } from '../../types'
 import type { UserRole } from '../../process/requestStatus'
 import { buildVisibleTabs } from '../../config/tabs'
+import { normalizeFormTableRows } from '../../config/formTables'
 import { buildAdditionalWorkerPayload } from '../additionalWorkers/model'
 import { FLIGHT_FIELDS } from './flight'
 import {
@@ -135,12 +136,84 @@ function buildEmployeeRequestsInitData(data: Record<string, unknown>) {
       typeof tabs.accommodationOverview === 'object'
     ? tabs.accommodationOverview as Record<string, unknown>
     : {}
+  const tableColumns = data.tableColumns
+  const role = data.role ?? data.Role
+  const employeeInput = employeeRequests.employees ?? data.employees
+  const employeeRows = Array.isArray(employeeInput)
+    ? normalizeFormTableRows('employees', employeeInput, tableColumns)
+    : employeeInput
+  const employeePiiRows = role === 'HR'
+    ? normalizeFormTableRows(
+      'employeePii',
+      employeeRequests.employeePii,
+      tableColumns,
+    )
+    : []
+  const workprogramRows = normalizeFormTableRows(
+    'employeeWorkprograms',
+    employeeRequests.employeeWorkprograms,
+    tableColumns,
+  )
+  const workprogramsByEmployee = new Map<string, string>(
+    workprogramRows
+      .map((row): [string, string] => [
+        String(row.Employee_Number ?? '').trim(),
+        String(row.Workprogram ?? ''),
+      ])
+      .filter(([employeeNumber, workprogram]) =>
+        Boolean(employeeNumber) && Boolean(workprogram.trim()),
+      ),
+  )
+  const birthdatesByEmployee = new Map<string, unknown>(
+    employeePiiRows
+      .map((row): [string, unknown] => [
+        String(row.Employee_Number ?? '').trim(),
+        row.Birthdate,
+      ])
+      .filter(([employeeNumber]) => Boolean(employeeNumber)),
+  )
+  const employees = Array.isArray(employeeRows)
+    ? employeeRows.map((employee) => {
+      const employeeNumber = String(employee.Employee_Number ?? '').trim()
+      return {
+        ...employee,
+        Workprogram: workprogramsByEmployee.get(employeeNumber) ??
+          employee.Workprogram ?? '',
+        ...(role === 'HR'
+          ? {
+            Birthdate: birthdatesByEmployee.get(employeeNumber) ??
+              employee.Birthdate ?? '',
+          }
+          : {}),
+      }
+    })
+    : employeeRows
+  const worksiteInput = shared.worksites ?? data.worksites
+  const worksites = Array.isArray(worksiteInput) &&
+      worksiteInput.every((worksite) => typeof worksite === 'string')
+    ? worksiteInput
+    : Array.isArray(worksiteInput)
+      ? normalizeFormTableRows('worksites', worksiteInput, tableColumns)
+        .map((row) => String(row.Farm ?? '').trim())
+        .filter(Boolean)
+      : worksiteInput
+  const accommodationInput = accommodationOverview.accommodations ??
+    data.accommodations
+  const accommodationRows = Array.isArray(accommodationInput)
+    ? normalizeFormTableRows('accommodations', accommodationInput, tableColumns)
+    : accommodationInput
   return {
-    role: data.role ?? data.Role,
-    employees: employeeRequests.employees ?? data.employees,
-    flights: employeeRequests.flights ?? data.flights,
-    worksites: shared.worksites ?? data.worksites,
-    accommodations: accommodationOverview.accommodations ?? data.accommodations,
+    role,
+    employees,
+    flights: Array.isArray(employeeRequests.flights ?? data.flights)
+      ? normalizeFormTableRows(
+        'flights',
+        employeeRequests.flights ?? data.flights,
+        tableColumns,
+      )
+      : employeeRequests.flights ?? data.flights,
+    worksites,
+    accommodations: accommodationRows,
     rollCallUnitIds: accommodationOverview.rollCallUnitIds ?? data.rollCallUnitIds,
   }
 }
