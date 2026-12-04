@@ -1,5 +1,6 @@
 import type {
   EmployeeRow,
+  CurrentWorkerRequest,
   PendingAccommodationChange,
   RequestRow,
   SaveChanges,
@@ -30,6 +31,14 @@ const REQUEST_FIELDS = [
   'Request_Status',
   'Farm',
   'Preferred_Arrival_By',
+  'Role',
+  'Rate',
+  'WorkProgram',
+  'FirstName',
+  'LastName',
+  'Referrer',
+  'PhoneNumber',
+  'Email',
   ...FLIGHT_FIELDS,
 ] as const
 
@@ -63,8 +72,8 @@ function buildRequestRows(
     const employeeFlights = flightsByEmployee.get(employeeNumber) ?? []
     const request = employeeFlights.find((flight) =>
       flight.Request_Status || flight.Farm || flight.Requested_Arrival,
-    ) ?? {}
-    const requestStatus = String(request.Request_Status ?? '')
+    ) ?? employee
+    const requestStatus = String(request.Request_Status ?? employee.Request_Status ?? '')
     const activeFlight = employeeFlights.find((flight) =>
       [
         flight.Flight_Number,
@@ -80,15 +89,29 @@ function buildRequestRows(
     const flight = flightByNumber.get(flightNumber) ?? activeFlight
     const flightDate = flight.Flight_Date
     return {
+      ...employee,
       Employee_Number: employeeNumber,
-      FullName: String(employee.FullName ?? employee.fullName ?? ''),
+      FullName: String(
+        employee.FullName ??
+          employee.fullName ??
+          [employee.FirstName, employee.LastName].filter(Boolean).join(' '),
+      ),
       Workprogram: String(employee.Workprogram ?? ''),
       Birthdate: dateForGrid(employee.Birthdate),
       Status: String(employee.Status ?? employee.status ?? ''),
       Request_Status: requestStatus,
-      Farm: String(request.Farm ?? ''),
+      Farm: String(
+        request.Farm ??
+          request.Worksite ??
+          employee.Farm ??
+          employee.Worksite ??
+          '',
+      ),
       Preferred_Arrival_By: dateForGrid(
-        request.Requested_Arrival ?? request.Preferred_Arrival_By,
+        request.Requested_Arrival ??
+          request.Preferred_Arrival_By ??
+          employee.Requested_Arrival ??
+          employee.Preferred_Arrival_By,
       ),
       Flight_Number: flightNumber,
       Flight_Carrier: String(flight.Flight_Carrier ?? ''),
@@ -104,10 +127,21 @@ function buildRequestRows(
 
 // Convert a displayed row into the payload expected by the Laserfiche form bridge.
 function toRequestPayload(row: RequestRow): Record<string, unknown> {
+  const isPendingWorker = Number(row.Employee_Number) < 0
   return {
     Employee_Number: row.Employee_Number,
     FullName: row.FullName,
     Workprogram: row.Workprogram ?? '',
+    Worksite: isPendingWorker ? row.Farm : row.Worksite ?? row.Farm,
+    ...(isPendingWorker
+      ? { Status: row.WorkerRequestStatus ?? 'Pending' }
+      : {}),
+    Role: row.Role ?? '',
+    Rate: row.Rate ?? '',
+    WorkProgram: row.Workprogram ?? row.WorkProgram ?? '',
+    FirstName: row.FirstName ?? '',
+    LastName: row.LastName ?? '',
+    Referrer: row.Referrer ?? '',
     Request_Status: row.Request_Status,
     Farm: row.Farm,
     Preferred_Arrival_By: dateTimeForLaser(row.Preferred_Arrival_By, ''),
@@ -132,6 +166,10 @@ function buildEmployeeRequestsInitData(data: Record<string, unknown>) {
       typeof tabs.employeeRequests === 'object'
     ? tabs.employeeRequests as Record<string, unknown>
     : {}
+  const additionalWorkers = tabs.additionalWorkers &&
+      typeof tabs.additionalWorkers === 'object'
+    ? tabs.additionalWorkers as Record<string, unknown>
+    : {}
   const accommodationOverview = tabs.accommodationOverview &&
       typeof tabs.accommodationOverview === 'object'
     ? tabs.accommodationOverview as Record<string, unknown>
@@ -142,6 +180,39 @@ function buildEmployeeRequestsInitData(data: Record<string, unknown>) {
   const employeeRows = Array.isArray(employeeInput)
     ? normalizeFormTableRows('employees', employeeInput, tableColumns)
     : employeeInput
+  const pendingWorkerRequestInput = employeeRequests.pendingWorkerRequests ??
+    additionalWorkers.currentRequests ??
+    data.pendingWorkerRequests
+  const currentWorkerRequests = Array.isArray(pendingWorkerRequestInput)
+    ? normalizeFormTableRows(
+      'pendingWorkerRequests',
+      pendingWorkerRequestInput,
+      tableColumns,
+    ).map((request): CurrentWorkerRequest => ({
+      Employee_Number: String(request.Employee_Number ?? '').trim(),
+      Worksite: String(request.Worksite ?? ''),
+      Role: String(request.Role ?? ''),
+      WorkProgram: String(request.WorkProgram ?? ''),
+      Rate: String(request.Rate ?? ''),
+      FirstName: String(request.FirstName ?? ''),
+      LastName: String(request.LastName ?? ''),
+      Status: String(request.Status ?? ''),
+      Referrer: String(request.Referrer ?? ''),
+      PhoneNumber: String(request.PhoneNumber ?? ''),
+      Email: String(request.Email ?? ''),
+    }))
+    : []
+  const pendingRequestNumbers = new Set<string>()
+  for (const request of currentWorkerRequests) {
+    const employeeNumber = Number(request.Employee_Number)
+    if (!request.Employee_Number || !Number.isInteger(employeeNumber) || employeeNumber >= 0) {
+      throw new Error('Pending worker requests must have a unique negative EmployeeNumber.')
+    }
+    if (pendingRequestNumbers.has(request.Employee_Number)) {
+      throw new Error(`Pending worker request EmployeeNumber ${request.Employee_Number} is duplicated.`)
+    }
+    pendingRequestNumbers.add(request.Employee_Number)
+  }
   const employeePiiRows = role === 'HR'
     ? normalizeFormTableRows(
       'employeePii',
@@ -188,6 +259,22 @@ function buildEmployeeRequestsInitData(data: Record<string, unknown>) {
       }
     })
     : employeeRows
+  const employeesWithPendingRequests = Array.isArray(employees)
+    ? [
+      ...employees,
+      ...currentWorkerRequests.map((request) => ({
+        ...request,
+        WorkerRequestStatus: request.Status,
+        FullName: [request.FirstName, request.LastName].filter(Boolean).join(' '),
+        Workprogram: request.WorkProgram,
+        Birthdate: '',
+        Status: '',
+        Request_Status: 'Requested',
+        Farm: request.Worksite,
+        Preferred_Arrival_By: '',
+      })),
+    ]
+    : employees
   const worksiteInput = shared.worksites ?? data.worksites
   const worksites = Array.isArray(worksiteInput) &&
       worksiteInput.every((worksite) => typeof worksite === 'string')
@@ -204,7 +291,9 @@ function buildEmployeeRequestsInitData(data: Record<string, unknown>) {
     : accommodationInput
   return {
     role,
-    employees,
+    employees: employeesWithPendingRequests,
+    currentWorkerRequests,
+    userName: data.userName ?? '',
     flights: Array.isArray(employeeRequests.flights ?? data.flights)
       ? normalizeFormTableRows(
         'flights',

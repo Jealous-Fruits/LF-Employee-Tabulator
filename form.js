@@ -21,7 +21,11 @@ const FIELD_IDS = Object.freeze({
     table: 111,
     ready: 112,
   },
-  request: { role: 110 },
+  pendingWorkerRequests: {
+    table: 160,
+    ready: 170,
+  },
+  request: { role: 110, userName: 171 },
   output: {
     table: 71,
     columns: {
@@ -35,18 +39,33 @@ const FIELD_IDS = Object.freeze({
       origin: 114,
       destination: 115,
       flightDateTime: 116,
-      phoneNumber: 118,
-      email: 119,
       newHireName: 120,
       workprogram: 132,
-      referrer: 133,
+    },
+  },
+  additionalWorkerOutput: {
+    table: 151,
+    columns: {
+      worksite: 152,
+      role: 153,
+      workProgram: 159,
+      rate: 154,
+      firstName: 155,
+      lastName: 163,
+      status: 174,
+      referrer: 156,
+      phoneNumber: 157,
+      email: 158,
     },
   },
 });
 
-const MESSAGE_SCHEMA_VERSION = 3;
+const INIT_SCHEMA_VERSION = 3;
+const SAVE_SCHEMA_VERSION = 3;
+const SUPPORTED_SAVE_SCHEMA_VERSIONS = [2, SAVE_SCHEMA_VERSION];
 const SECTION_ACTIONED_OPTIONS = [
   "Rehire",
+  "ManagerHireRequest",
   "Flight",
   "RollCall",
   "WorkerAccommodation",
@@ -77,6 +96,10 @@ const DATA_COMPONENTS = Object.freeze({
   worksites: {
     table: FIELD_IDS.worksites.table,
     ready: FIELD_IDS.worksites.ready,
+  },
+  pendingWorkerRequests: {
+    table: FIELD_IDS.pendingWorkerRequests.table,
+    ready: FIELD_IDS.pendingWorkerRequests.ready,
   },
   role: { field: FIELD_IDS.request.role, ready: FIELD_IDS.request.role },
 });
@@ -198,6 +221,7 @@ let pendingReviewRequests = [];
 let pendingRollCallAccommodations = [];
 let activeTableColumnReport = null;
 let legacySaveSequence = 0;
+const additionalWorkerOutputRowIndices = new Map();
 const receivedDataComponents = new Set();
 const completedSaveOperations = new Map();
 
@@ -392,12 +416,37 @@ function readOutputEmployeeNumbers() {
   ).map(tableFieldText);
 }
 
+function readAdditionalWorkerOutputTable() {
+  const rawValues = LFForm.getFieldValues({
+    fieldId: FIELD_IDS.additionalWorkerOutput.table,
+  });
+  return toTabulatorData(rawValues, "additionalWorkerOutput");
+}
+
+function readPendingWorkerRequestRows() {
+  const rawValues = LFForm.getFieldValues({
+    fieldId: FIELD_IDS.pendingWorkerRequests.table,
+  });
+  return toTabulatorData(rawValues, "pendingWorkerRequests").rows;
+}
+
 function readUserRole() {
   if (!FIELD_IDS.request.role) return "";
   const roleValue = LFForm.getFieldValues({
     fieldId: FIELD_IDS.request.role,
   });
   const value = Array.isArray(roleValue) ? roleValue[0] : roleValue;
+  if (value && typeof value === "object") {
+    return String(value.data ?? value.value ?? value.label ?? "").trim();
+  }
+  return String(value ?? "").trim();
+}
+
+function readUserName() {
+  const rawValue = LFForm.getFieldValues({
+    fieldId: FIELD_IDS.request.userName,
+  });
+  const value = Array.isArray(rawValue) ? rawValue[0] : rawValue;
   if (value && typeof value === "object") {
     return String(value.data ?? value.value ?? value.label ?? "").trim();
   }
@@ -460,17 +509,18 @@ function buildSharedData() {
   return { worksites };
 }
 
-function buildEmployeeRequestsTabData(role) {
+function buildEmployeeRequestsTabData(role, pendingWorkerRequests) {
   return {
     employees: readEmployeeRows(),
     employeePii: role === "HR" ? readEmployeePiiRows() : [],
     employeeWorkprograms: readEmployeeWorkprogramRows(),
     flights: readFlightRows(),
+    pendingWorkerRequests,
   };
 }
 
-function buildAdditionalWorkersTabData() {
-  return {};
+function buildAdditionalWorkersTabData(currentRequests) {
+  return { currentRequests };
 }
 
 function buildFlightEntryTabData() {
@@ -513,9 +563,10 @@ function buildAccommodationOverviewTabData() {
 }
 
 function buildTabsData(role) {
+  const pendingWorkerRequests = readPendingWorkerRequestRows();
   const tabs = {
-    employeeRequests: buildEmployeeRequestsTabData(role),
-    additionalWorkers: buildAdditionalWorkersTabData(),
+    employeeRequests: buildEmployeeRequestsTabData(role, pendingWorkerRequests),
+    additionalWorkers: buildAdditionalWorkersTabData(pendingWorkerRequests),
     accommodationOverview: buildAccommodationOverviewTabData(),
   };
   if (role === "HR") {
@@ -532,11 +583,13 @@ function buildInitialDataPackage(role) {
     const shared = buildSharedData();
     const tabs = buildTabsData(role);
     const employeeRequests = tabs.employeeRequests;
+    const userName = readUserName();
     return {
       type: "employee-tabulator:init",
-      schemaVersion: MESSAGE_SCHEMA_VERSION,
+      schemaVersion: INIT_SCHEMA_VERSION,
       data: {
         role,
+        userName,
         shared,
         tabs,
         tableColumns,
@@ -628,6 +681,79 @@ function requestTextOrDefault(value, fallback) {
   return text || fallback;
 }
 
+function normalizeAdditionalWorkerRequest(request, index, schemaVersion) {
+  const isLegacy = schemaVersion === 2;
+  const worker = {
+    Employee_Number: String(request.Employee_Number ?? "").trim(),
+    Worksite: String(request.Worksite ?? (isLegacy ? request.Farm : "") ?? "").trim(),
+    Role: String(request.Role ?? (isLegacy ? request.Position : "") ?? "").trim(),
+    WorkProgram: String(
+      request.WorkProgram ?? (isLegacy ? request.Workprogram : "") ?? "",
+    ).trim(),
+    Rate: String(request.Rate ?? "").trim(),
+    FirstName: String(request.FirstName ?? "").trim(),
+    LastName: String(request.LastName ?? "").trim(),
+    Status: requestTextOrDefault(request.Status, "Pending"),
+    Referrer: String(request.Referrer ?? "").trim(),
+    PhoneNumber: String(request.PhoneNumber ?? "").trim(),
+    Email: String(request.Email ?? "").trim(),
+  };
+  const requestLabel = `Additional worker request ${index + 1}`;
+  if (
+    !worker.Employee_Number ||
+    !Number.isFinite(Number(worker.Employee_Number)) ||
+    Number(worker.Employee_Number) >= 0
+  ) {
+    throw new Error(`${requestLabel} is missing its temporary worker identifier.`);
+  }
+
+  const legacyName = String(
+    request.Name ?? (isLegacy ? request.FullName : "") ?? "",
+  ).trim();
+  if (legacyName && !worker.FirstName && !worker.LastName) {
+    throw new Error(
+      `${requestLabel} must use separate FirstName and LastName fields.`,
+    );
+  }
+
+  const missingFields = ["Worksite", "Role", "WorkProgram", "Rate"]
+    .filter((field) => !worker[field]);
+  if (missingFields.length) {
+    throw new Error(
+      `${requestLabel} is missing required field(s): ${missingFields.join(", ")}.`,
+    );
+  }
+  const hasFirstName = Boolean(worker.FirstName);
+  const hasLastName = Boolean(worker.LastName);
+  if (hasFirstName !== hasLastName) {
+    throw new Error(
+      `${requestLabel} must include both FirstName and LastName, or neither.`,
+    );
+  }
+  if (hasFirstName && !worker.Referrer) {
+    throw new Error(`${requestLabel} with a name must include a Referrer.`);
+  }
+  if (hasFirstName && !worker.PhoneNumber && !worker.Email) {
+    throw new Error(
+      `${requestLabel} with a Name must include a phone number or email.`,
+    );
+  }
+  return worker;
+}
+
+function normalizeSaveRequest(component, request, index, schemaVersion) {
+  if (component === "additionalWorkers") {
+    return {
+      ...normalizeAdditionalWorkerRequest(request, index, schemaVersion),
+      Status: "Pending",
+    };
+  }
+  if (component === "employeeRequests" && Number(request.Employee_Number) < 0) {
+    return normalizeAdditionalWorkerRequest(request, index, schemaVersion);
+  }
+  return { ...request };
+}
+
 function requestDateTime(value) {
   const source = value && typeof value === "object" ? value : null;
   const rawDate = source ? source.dateStr : value;
@@ -638,6 +764,19 @@ function requestDateTime(value) {
     dateStr: dateStr || "1900-01-01",
     ...(dateStr && source?.timeStr ? { timeStr: String(source.timeStr) } : {}),
   };
+}
+
+function hasEmployeeFlightData(request) {
+  const dateTime = request.Flight_DateTime;
+  const hasDateTime = dateTime && typeof dateTime === "object"
+    ? Boolean(dateTime.dateStr || dateTime.timeStr)
+    : Boolean(String(dateTime ?? "").trim());
+  return hasDateTime || [
+    request.Flight_Number,
+    request.Flight_Carrier,
+    request.Flight_Origin,
+    request.Flight_Destination,
+  ].some((value) => Boolean(String(value ?? "").trim()));
 }
 
 function escapeHtml(value) {
@@ -660,31 +799,45 @@ function summaryDateTime(value) {
 function buildSaveSummary(requests, rollCallAccommodations = pendingRollCallAccommodations) {
   const employeeSummaries = [];
   const specificNewHireSummaries = [];
-  const anonymousNewHiresByFarm = new Map();
+  const anonymousNewHiresByWorksite = new Map();
 
   for (const rawRequest of requests) {
     const request = rawRequest ?? {};
     const employeeNumber = String(request.Employee_Number ?? "").trim();
     const isNewHire = Number(employeeNumber) < 0;
-    const name = String(request.FullName ?? "").trim();
+    const name = [
+      request.FirstName,
+      request.LastName,
+    ].map((part) => String(part ?? "").trim())
+      .filter(Boolean)
+      .join(" ") || String(request.FullName ?? "").trim();
     const phoneNumber = String(request.PhoneNumber ?? "").trim();
     const email = String(request.Email ?? "").trim();
-    const farm = requestTextOrDefault(request.Farm, "Unspecified farm");
+    const worksite = requestTextOrDefault(
+      request.Worksite ?? request.Farm,
+      "Unspecified worksite",
+    );
 
     if (isNewHire && !name && !phoneNumber && !email) {
-      anonymousNewHiresByFarm.set(
-        farm,
-        (anonymousNewHiresByFarm.get(farm) ?? 0) + 1,
+      anonymousNewHiresByWorksite.set(
+        worksite,
+        (anonymousNewHiresByWorksite.get(worksite) ?? 0) + 1,
       );
       continue;
     }
 
-    const details = [
-      `Status: ${requestTextOrDefault(request.Request_Status, "Cancel")}`,
-      `Farm: ${farm}`,
-    ];
+    const details = isNewHire
+      ? [`Worksite: ${worksite}`]
+      : [
+        `Status: ${requestTextOrDefault(request.Request_Status, "Cancel")}`,
+        `Worksite: ${worksite}`,
+      ];
 
     if (isNewHire) {
+      if (request.Role) details.push(`Role: ${request.Role}`);
+      if (request.WorkProgram) details.push(`Work Program: ${request.WorkProgram}`);
+      if (request.Rate) details.push(`Rate: ${request.Rate}`);
+      if (request.Referrer) details.push(`Referrer: ${request.Referrer}`);
       if (phoneNumber) details.push(`Phone: ${phoneNumber}`);
       if (email) details.push(`Email: ${email}`);
       specificNewHireSummaries.push(
@@ -719,13 +872,13 @@ function buildSaveSummary(requests, rollCallAccommodations = pendingRollCallAcco
     );
   }
 
-  const anonymousNewHireCount = [...anonymousNewHiresByFarm.values()]
+  const anonymousNewHireCount = [...anonymousNewHiresByWorksite.values()]
     .reduce((total, count) => total + count, 0);
   const newHireCount = specificNewHireSummaries.length + anonymousNewHireCount;
-  const anonymousNewHireSummaries = [...anonymousNewHiresByFarm.entries()]
-    .map(([farm, count]) => {
+  const anonymousNewHireSummaries = [...anonymousNewHiresByWorksite.entries()]
+    .map(([worksite, count]) => {
       const hireLabel = count === 1 ? "new hire" : "new hires";
-      return `<li>${count} ${hireLabel} requested for ${escapeHtml(farm)}</li>`;
+      return `<li>${count} ${hireLabel} requested for ${escapeHtml(worksite)}</li>`;
     });
   const employeeSection = employeeSummaries.length
     ? `<h4>Employee requests</h4><ul>${employeeSummaries.join("")}</ul>`
@@ -775,11 +928,11 @@ function normalizeSaveComponents(message) {
   if (role !== "HR" && role !== "Manager") {
     throw new Error("Cannot save requests without a recognized user role.");
   }
+  const schemaVersion = message.schemaVersion ?? 2;
   if (
-    message.schemaVersion != null &&
-    message.schemaVersion !== MESSAGE_SCHEMA_VERSION
+    !SUPPORTED_SAVE_SCHEMA_VERSIONS.includes(schemaVersion)
   ) {
-    throw new Error(`Unsupported save schema version: ${message.schemaVersion}.`);
+    throw new Error(`Unsupported save schema version: ${schemaVersion}.`);
   }
 
   if (message.changes && typeof message.changes === "object") {
@@ -804,11 +957,11 @@ function normalizeSaveComponents(message) {
         throw new Error(`Save component "${name}" must contain a requests array.`);
       }
       changes[name] = {
-        requests: component.requests.map((request) => {
+        requests: component.requests.map((request, index) => {
           if (!request || typeof request !== "object" || Array.isArray(request)) {
             throw new Error(`Save component "${name}" contains an invalid request.`);
           }
-          return { ...request };
+          return normalizeSaveRequest(name, request, index, schemaVersion);
         }),
       };
     }
@@ -828,7 +981,14 @@ function normalizeSaveComponents(message) {
       const component = Number(request.Employee_Number) < 0
         ? "additionalWorkers"
         : "employeeRequests";
-      changes[component].requests.push({ ...request });
+      changes[component].requests.push(
+        normalizeSaveRequest(
+          component,
+          request,
+          changes[component].requests.length,
+          schemaVersion,
+        ),
+      );
     }
     return { role, changes };
   }
@@ -855,7 +1015,7 @@ function getSaveOperation(operationId, changes) {
   return operation;
 }
 
-async function appendEmployeeRequestsToOutputTable(requests) {
+async function appendEmployeeRequestsToOutputTable(requests, flightOnly = false) {
   if (requests.length === 0) return 0;
 
   const firstIndex = readOutputEmployeeNumbers().length;
@@ -869,6 +1029,48 @@ async function appendEmployeeRequestsToOutputTable(requests) {
   for (let offset = 0; offset < requests.length; offset++) {
     const request = requests[offset] ?? {};
     const index = firstIndex + offset;
+    if (flightOnly) {
+      fieldWrites.push(
+        setOutputFieldValue(
+          "employeeNumber",
+          FIELD_IDS.output.columns.employeeNumber,
+          index,
+          String(request.Employee_Number ?? ""),
+        ),
+        setOutputFieldValue(
+          "flightNumber",
+          FIELD_IDS.output.columns.flightNumber,
+          index,
+          requestTextOrDefault(request.Flight_Number, "TBD"),
+        ),
+        setOutputFieldValue(
+          "carrier",
+          FIELD_IDS.output.columns.carrier,
+          index,
+          String(request.Flight_Carrier ?? ""),
+        ),
+        setOutputFieldValue(
+          "origin",
+          FIELD_IDS.output.columns.origin,
+          index,
+          String(request.Flight_Origin ?? ""),
+        ),
+        setOutputFieldValue(
+          "destination",
+          FIELD_IDS.output.columns.destination,
+          index,
+          String(request.Flight_Destination ?? ""),
+        ),
+        setOutputFieldValue(
+          "flightDateTime",
+          FIELD_IDS.output.columns.flightDateTime,
+          index,
+          requestDateTime(request.Flight_DateTime),
+        ),
+      );
+      continue;
+    }
+
     const newHireName = Number(request.Employee_Number) < 0
       ? String(request.FullName ?? "")
       : "";
@@ -928,18 +1130,6 @@ async function appendEmployeeRequestsToOutputTable(requests) {
         requestDateTime(request.Flight_DateTime),
       ),
       setOutputFieldValue(
-        "phoneNumber",
-        FIELD_IDS.output.columns.phoneNumber,
-        index,
-        String(request.PhoneNumber ?? ""),
-      ),
-      setOutputFieldValue(
-        "email",
-        FIELD_IDS.output.columns.email,
-        index,
-        String(request.Email ?? ""),
-      ),
-      setOutputFieldValue(
         "newHireName",
         FIELD_IDS.output.columns.newHireName,
         index,
@@ -950,12 +1140,6 @@ async function appendEmployeeRequestsToOutputTable(requests) {
         FIELD_IDS.output.columns.workprogram,
         index,
         String(request.Workprogram ?? ""),
-      ),
-      setOutputFieldValue(
-        "referrer",
-        FIELD_IDS.output.columns.referrer,
-        index,
-        String(request.Referrer ?? ""),
       ),
     );
   }
@@ -988,6 +1172,76 @@ async function appendEmployeeRequestsToOutputTable(requests) {
     throw failedWrite.reason;
   }
 
+  return requests.length;
+}
+
+async function appendAdditionalWorkerRequestsToOutputTable(requests, trackForRemoval = true) {
+  if (requests.length === 0) return 0;
+
+  const firstIndex = readAdditionalWorkerOutputTable().rows.length;
+  await LFForm.addRow(
+    { fieldId: FIELD_IDS.additionalWorkerOutput.table },
+    requests.length,
+  );
+
+  const fieldWrites = [];
+  for (let offset = 0; offset < requests.length; offset++) {
+    const request = requests[offset];
+    const index = firstIndex + offset;
+    for (const [fieldName, fieldId, value] of [
+      ["worksite", FIELD_IDS.additionalWorkerOutput.columns.worksite, request.Worksite],
+      ["role", FIELD_IDS.additionalWorkerOutput.columns.role, request.Role],
+      ["workProgram", FIELD_IDS.additionalWorkerOutput.columns.workProgram, request.WorkProgram],
+      ["rate", FIELD_IDS.additionalWorkerOutput.columns.rate, request.Rate],
+      ["firstName", FIELD_IDS.additionalWorkerOutput.columns.firstName, request.FirstName],
+      ["lastName", FIELD_IDS.additionalWorkerOutput.columns.lastName, request.LastName],
+      ["status", FIELD_IDS.additionalWorkerOutput.columns.status, requestTextOrDefault(request.Status, "Pending")],
+      ["referrer", FIELD_IDS.additionalWorkerOutput.columns.referrer, request.Referrer],
+      ["phoneNumber", FIELD_IDS.additionalWorkerOutput.columns.phoneNumber, request.PhoneNumber],
+      ["email", FIELD_IDS.additionalWorkerOutput.columns.email, request.Email],
+    ]) {
+      fieldWrites.push(
+        setOutputFieldValue(fieldName, fieldId, index, value),
+      );
+    }
+  }
+
+  const writeResults = await Promise.allSettled(fieldWrites);
+  const failedWrite = writeResults.find((result) => result.status === "rejected");
+  if (failedWrite) {
+    const rollbackFailures = [];
+    for (let index = firstIndex + requests.length - 1; index >= firstIndex; index--) {
+      try {
+        await LFForm.deleteRow(
+          { fieldId: FIELD_IDS.additionalWorkerOutput.table },
+          index,
+        );
+      } catch (error) {
+        rollbackFailures.push({ index, error });
+      }
+    }
+    if (rollbackFailures.length) {
+      console.error("[LF bridge] failed to roll back incomplete additional-worker rows", {
+        firstIndex,
+        rowCount: requests.length,
+        rollbackFailures,
+      });
+      throw new AggregateError(
+        [failedWrite.reason, ...rollbackFailures.map(({ error }) => error)],
+        "Additional-worker writes failed and incomplete rows could not be fully removed.",
+      );
+    }
+    throw failedWrite.reason;
+  }
+
+  if (trackForRemoval) {
+    for (let offset = 0; offset < requests.length; offset++) {
+      additionalWorkerOutputRowIndices.set(
+        requests[offset].Employee_Number,
+        firstIndex + offset,
+      );
+    }
+  }
   return requests.length;
 }
 
@@ -1104,6 +1358,58 @@ async function writeSaveComponents(changes, operation) {
       continue;
     }
 
+    if (component === "employeeRequests") {
+      const pendingRequests = data.requests.filter(
+        (request) => Number(request.Employee_Number) < 0,
+      );
+      const employeeRequests = data.requests.filter(
+        (request) => Number(request.Employee_Number) >= 0,
+      );
+      const pendingFlightRequests = pendingRequests.filter(hasEmployeeFlightData);
+      const employeeRowsKey = "employeeRequests:employees";
+      const pendingFlightRowsKey = "employeeRequests:pendingFlights";
+      const pendingRowsKey = "employeeRequests:pendingWorkers";
+      if (!operation.completedComponents.has(employeeRowsKey)) {
+        operation.completedComponents.set(
+          employeeRowsKey,
+          await appendEmployeeRequestsToOutputTable(employeeRequests),
+        );
+      }
+      if (!operation.completedComponents.has(pendingFlightRowsKey)) {
+        operation.completedComponents.set(
+          pendingFlightRowsKey,
+          await appendEmployeeRequestsToOutputTable(
+            pendingFlightRequests,
+            true,
+          ),
+        );
+      }
+      if (!operation.completedComponents.has(pendingRowsKey)) {
+        operation.completedComponents.set(
+          pendingRowsKey,
+          await appendAdditionalWorkerRequestsToOutputTable(
+            pendingRequests,
+            false,
+          ),
+        );
+      }
+      const rowsSaved =
+        operation.completedComponents.get(employeeRowsKey) +
+        operation.completedComponents.get(pendingFlightRowsKey) +
+        operation.completedComponents.get(pendingRowsKey);
+      operation.completedComponents.set(component, rowsSaved);
+      componentResults[component] = rowsSaved;
+      pendingReviewRequests = pendingReviewRequests.concat(data.requests);
+      console.info("[LF bridge] save component written to the form", {
+        component,
+        rowsSaved,
+        employeeRows: employeeRequests.length,
+        pendingFlightRows: pendingFlightRequests.length,
+        pendingWorkerRows: pendingRequests.length,
+      });
+      continue;
+    }
+
     if (component === "rollCallAccommodations") {
       const result = await synchronizeRollCallAccommodationRows(data.requests);
       const rowsChanged = result.rowsAdded + result.rowsRemoved;
@@ -1129,8 +1435,8 @@ async function writeSaveComponents(changes, operation) {
       continue;
     }
 
-    const rowsSaved = data.requests.length
-      ? await appendEmployeeRequestsToOutputTable(data.requests)
+    const rowsSaved = component === "additionalWorkers"
+      ? await appendAdditionalWorkerRequestsToOutputTable(data.requests)
       : 0;
     if (rowsSaved > 0) {
       operation.completedComponents.set(component, rowsSaved);
@@ -1159,25 +1465,38 @@ async function removeTemporaryWorkerRows(employeeNumbers) {
     throw new Error("Temporary worker removals require negative employee numbers.");
   }
 
-  const outputRows = readOutputEmployeeNumbers();
   const requestedSet = new Set(requestedNumbers);
-  const matchingIndices = outputRows
-    .map((value, index) => ({ value: String(value ?? "").trim(), index }))
-    .filter((entry) => requestedSet.has(entry.value));
-  const foundNumbers = new Set(matchingIndices.map((entry) => entry.value));
-  const missingNumbers = requestedNumbers.filter((value) => !foundNumbers.has(value));
+  const missingNumbers = requestedNumbers.filter(
+    (value) => !additionalWorkerOutputRowIndices.has(value),
+  );
   if (missingNumbers.length) {
     throw new Error(`Could not find saved worker row(s): ${missingNumbers.join(", ")}.`);
   }
 
-  const indicesToDelete = matchingIndices
-    .map((entry) => entry.index)
+  const indicesToDelete = requestedNumbers
+    .map((value) => additionalWorkerOutputRowIndices.get(value))
     .sort((left, right) => right - left);
   for (const index of indicesToDelete) {
     await LFForm.deleteRow(
-      { fieldId: FIELD_IDS.output.table },
+      { fieldId: FIELD_IDS.additionalWorkerOutput.table },
       index,
     );
+  }
+
+  for (const [employeeNumber, rowIndex] of additionalWorkerOutputRowIndices) {
+    if (requestedSet.has(employeeNumber)) {
+      additionalWorkerOutputRowIndices.delete(employeeNumber);
+      continue;
+    }
+    const deletedBeforeRow = indicesToDelete
+      .filter((deletedIndex) => deletedIndex < rowIndex)
+      .length;
+    if (deletedBeforeRow > 0) {
+      additionalWorkerOutputRowIndices.set(
+        employeeNumber,
+        rowIndex - deletedBeforeRow,
+      );
+    }
   }
 
   pendingReviewRequests = pendingReviewRequests.filter(
@@ -1192,13 +1511,35 @@ function requestActionSection(role) {
   throw new Error("Cannot action request workflows without a recognized user role.");
 }
 
+function newHireRequestActionSection(role) {
+  if (role === "Manager") return "ManagerHireRequest";
+  if (role === "HR") return "Flight";
+  throw new Error("Cannot action new-hire requests without a recognized user role.");
+}
+
 async function updateActionedSectionsAfterSave(role, changes, componentResults) {
   const updates = {};
-  const requestRowsSaved =
-    (componentResults.employeeRequests ?? 0) +
-    (componentResults.additionalWorkers ?? 0);
-  if (requestRowsSaved > 0) {
+  const employeeRequests = changes.employeeRequests?.requests ?? [];
+  const hasSavedEmployeeRequests = (componentResults.employeeRequests ?? 0) > 0;
+  const hasSavedExistingEmployeeRows = hasSavedEmployeeRequests &&
+    employeeRequests.some((request) => Number(request.Employee_Number) >= 0);
+  const hasSavedPendingWorkerRows = hasSavedEmployeeRequests &&
+    employeeRequests.some((request) => Number(request.Employee_Number) < 0);
+  const hasSavedAdditionalWorkerRequests =
+    (componentResults.additionalWorkers ?? 0) > 0;
+
+  if (role === "Manager" && hasSavedExistingEmployeeRows) {
     updates[requestActionSection(role)] = true;
+  }
+  if (role === "Manager") {
+    if (hasSavedPendingWorkerRows || hasSavedAdditionalWorkerRequests) {
+      updates[newHireRequestActionSection(role)] = true;
+    }
+  } else if (
+    role === "HR" &&
+    (hasSavedEmployeeRequests || hasSavedAdditionalWorkerRequests)
+  ) {
+    updates[newHireRequestActionSection(role)] = true;
   }
   if (Object.hasOwn(changes, "rollCallAccommodations")) {
     updates.RollCall = readRollCallAccommodationUnitIds().length > 0;
@@ -1207,11 +1548,27 @@ async function updateActionedSectionsAfterSave(role, changes, componentResults) 
 }
 
 async function updateRequestActionedSectionFromOutput() {
-  const hasRequestRows = readOutputEmployeeNumbers()
-    .some((value) => Boolean(tableFieldText(value)));
-  await updateSectionsActioned({
-    [requestActionSection(readUserRole())]: hasRequestRows,
-  });
+  const outputEmployeeNumbers = readOutputEmployeeNumbers()
+    .map(tableFieldText)
+    .filter(Boolean);
+  const hasEmployeeRows = outputEmployeeNumbers
+    .some((value) => Number.isFinite(Number(value)) && Number(value) >= 0);
+  const hasAnyEmployeeOutputRows = outputEmployeeNumbers.length > 0;
+  const hasAdditionalWorkerRows = readAdditionalWorkerOutputTable().rows
+    .some((row) =>
+      Object.values(row).some((value) => Boolean(tableFieldText(value))),
+    );
+  const role = readUserRole();
+  const updates = role === "Manager"
+    ? {
+      [requestActionSection(role)]: hasEmployeeRows,
+      [newHireRequestActionSection(role)]: hasAdditionalWorkerRows,
+    }
+    : {
+      [requestActionSection(role)]:
+        hasAnyEmployeeOutputRows || hasAdditionalWorkerRows,
+    };
+  await updateSectionsActioned(updates);
 }
 
 window.addEventListener("message", (event) => {
@@ -1498,6 +1855,14 @@ LFForm.onFieldChange(
     sendDataToTabulator();
   },
   { fieldId: FIELD_IDS.worksites.ready },
+);
+
+LFForm.onFieldChange(
+  () => {
+    markDataComponentReceived("pendingWorkerRequests");
+    sendDataToTabulator();
+  },
+  { fieldId: FIELD_IDS.pendingWorkerRequests.ready },
 );
 
 LFForm.onFieldChange(

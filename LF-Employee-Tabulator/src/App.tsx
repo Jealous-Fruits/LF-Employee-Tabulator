@@ -16,7 +16,10 @@ import {
   unitIdSelectionChanged,
   unitIdSelectionDifferenceCount,
 } from './features/accommodations/model'
-import { MAX_WORKERS_PER_ADD } from './features/additionalWorkers/model'
+import {
+  additionalWorkerValidationErrors,
+  MAX_WORKERS_PER_ADD,
+} from './features/additionalWorkers/model'
 import {
   buildEmployeeRequestsInitData,
   buildTabSaveChanges,
@@ -48,6 +51,7 @@ import { AccommodationPlaceholderPanel } from './features/accommodations/Accommo
 import type {
   AccommodationDraft,
   AccommodationRecord,
+  CurrentWorkerRequest,
   EmployeeRow,
   PageTab,
   PendingAccommodationChange,
@@ -72,6 +76,7 @@ function App() {
   const pendingChangeCountRef = useRef(0)
   const hasUnsubmittedFormChangesRef = useRef(false)
   const role = useRef<UserRole | null>(null)
+  const userName = useRef('')
   const flightDefinitions = useRef(new Map<string, Record<string, unknown>>())
   const flightOptions = useRef<Record<string, string>>({})
   const originalRows = useRef(new Map<string, string>())
@@ -91,6 +96,7 @@ function App() {
   const [activeTab, setActiveTab] = useState<PageTab>('employee-requests')
   const [userRole, setUserRole] = useState<UserRole | null>(null)
   const [temporaryWorkers, setTemporaryWorkers] = useState<TemporaryWorkerRow[]>([])
+  const [currentWorkerRequests, setCurrentWorkerRequests] = useState<CurrentWorkerRequest[]>([])
   const [workerWorksite, setWorkerWorksite] = useState('')
   const [workerCount, setWorkerCount] = useState('1')
   const [workerError, setWorkerError] = useState('')
@@ -324,10 +330,19 @@ function App() {
         },
         LF_SANDBOX_ORIGIN,
       )
-      const initData = buildEmployeeRequestsInitData(payload.data ?? {})
+      let initData: ReturnType<typeof buildEmployeeRequestsInitData>
+      try {
+        initData = buildEmployeeRequestsInitData(payload.data ?? {})
+      } catch (error) {
+        console.error('[Employee Tabulator] could not normalize pending worker requests', error)
+        setReady(false)
+        setMessage(`Pending worker requests could not be loaded: ${String(error)}`)
+        return
+      }
       // Validate and normalize the initial form payload before enabling the grid.
       const employeeRows = initData.employees
       const receivedRole = initData.role
+      const receivedCurrentWorkerRequests = initData.currentWorkerRequests
       if (receivedRole !== 'HR' && receivedRole !== 'Manager') {
         role.current = null
         setUserRole(null)
@@ -380,6 +395,8 @@ function App() {
       setRollCallUnitIds(initialRollCallUnitIds)
 
       role.current = receivedRole
+      userName.current = String(initData.userName ?? '')
+      setCurrentWorkerRequests(receivedCurrentWorkerRequests)
       setUserRole(receivedRole)
       setActiveTab((currentTab) =>
         buildVisibleTabs(receivedRole).some((tab) => tab.id === currentTab)
@@ -397,6 +414,13 @@ function App() {
       }).filter(Boolean))]
       setWorksites(worksites)
       const normalizedRows = buildRequestRows(employeeRows, flightRows)
+      const lowestPendingEmployeeNumber = receivedCurrentWorkerRequests.reduce(
+        (lowest, request) => Math.min(lowest, Number(request.Employee_Number)),
+        0,
+      )
+      nextTemporaryEmployeeNumber.current = lowestPendingEmployeeNumber < 0
+        ? lowestPendingEmployeeNumber - 1
+        : -1
       const definitions = new Map<string, Record<string, unknown>>()
       for (const flight of flightRows) {
         const flightNumber = String(flight.Flight_Number ?? '')
@@ -566,6 +590,21 @@ function App() {
     }
 
     const unsavedWorkers = temporaryWorkers.filter((worker) => !worker.Saved)
+    const invalidWorkers = unsavedWorkers
+      .map((worker) => ({
+        worker,
+        errors: additionalWorkerValidationErrors(worker),
+      }))
+      .filter(({ errors }) => errors.length > 0)
+    if (invalidWorkers.length) {
+      const details = invalidWorkers
+        .map(({ worker, errors }) =>
+          `${worker.Employee_Number}: ${errors.join(', ')}`,
+        )
+        .join('; ')
+      setSaveNotice(`Complete required additional-worker fields before saving: ${details}.`)
+      return
+    }
     const workerRowIds = unsavedWorkers.map((worker) => worker.__lfRowId)
     const rollCallSelectionChanged = unitIdSelectionChanged(
       rollCallUnitIds,
@@ -605,7 +644,7 @@ function App() {
     retrySave.current = { operationId, fingerprint }
     const payload: RequestChangeSet = {
       type: 'employee-request:save',
-      schemaVersion: 2,
+      schemaVersion: 3,
       operationId,
       changes,
       requests,
@@ -649,11 +688,13 @@ function App() {
       return {
         __lfRowId: `temporary-worker-${employeeNumber}`,
         Employee_Number: employeeNumber,
-        Farm: workerWorksite,
-        FullName: '',
-        Workprogram: '',
+        Worksite: workerWorksite,
+        Role: '',
+        WorkProgram: '',
+        Rate: '',
+        FirstName: '',
+        LastName: '',
         Referrer: '',
-        Position: '',
         PhoneNumber: '',
         Email: '',
         Saved: false,
@@ -668,7 +709,7 @@ function App() {
   // Update the optional identity and contact fields for a new worker request.
   function updateTemporaryWorker(
     rowId: string,
-    field: 'FullName' | 'Workprogram' | 'Referrer' | 'Position' | 'PhoneNumber' | 'Email',
+    field: 'FirstName' | 'LastName' | 'WorkProgram' | 'Role' | 'Rate' | 'Referrer' | 'PhoneNumber' | 'Email',
     value: string,
   ) {
     setTemporaryWorkers((current) =>
@@ -942,6 +983,7 @@ function App() {
             addTemporaryWorkers={addTemporaryWorkers}
             workerError={workerError}
             temporaryWorkers={temporaryWorkers}
+            currentRequests={currentWorkerRequests}
             updateTemporaryWorker={updateTemporaryWorker}
             removeTemporaryWorker={removeTemporaryWorker}
             unsavedWorkerCount={unsavedWorkerCount}

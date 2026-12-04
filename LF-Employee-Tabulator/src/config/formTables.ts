@@ -89,6 +89,22 @@ const FORM_TABLE_SCHEMAS = {
       },
     ],
   },
+  pendingWorkerRequests: {
+    name: 'pending worker request table',
+    columns: [
+      { field: 'Employee_Number', labels: ['EmployeeNumber'] },
+      { field: 'Worksite' },
+      { field: 'Role' },
+      { field: 'WorkProgram' },
+      { field: 'Rate' },
+      { field: 'FirstName' },
+      { field: 'LastName' },
+      { field: 'Status' },
+      { field: 'Referrer' },
+      { field: 'PhoneNumber' },
+      { field: 'Email' },
+    ],
+  },
 } satisfies Record<string, FormTableSchema>
 
 export type FormTableKey = keyof typeof FORM_TABLE_SCHEMAS

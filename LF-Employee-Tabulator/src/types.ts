@@ -19,14 +19,30 @@ export type RequestRow = EmployeeRow & {
 export type TemporaryWorkerRow = {
   __lfRowId: string
   Employee_Number: string
-  Farm: string
-  FullName: string
-  Workprogram: string
+  Worksite: string
+  Role: string
+  WorkProgram: string
+  Rate: string
+  FirstName: string
+  LastName: string
   Referrer: string
-  Position: string
   PhoneNumber: string
   Email: string
   Saved: boolean
+}
+
+export type CurrentWorkerRequest = {
+  Employee_Number: string
+  Worksite: string
+  Role: string
+  WorkProgram: string
+  Rate: string
+  FirstName: string
+  LastName: string
+  Status: string
+  Referrer: string
+  PhoneNumber: string
+  Email: string
 }
 
 export type SaveComponentKey =
@@ -40,7 +56,7 @@ export type SaveChanges = Partial<Record<SaveComponentKey, SaveComponent>>
 
 export type RequestChangeSet = {
   type: 'employee-request:save'
-  schemaVersion: 2
+  schemaVersion: 3
   operationId: string
   changes: SaveChanges
   requests: Record<string, unknown>[]

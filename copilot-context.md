@@ -30,7 +30,7 @@ Laserfiche form
 | Component | Responsibility |
 |---|---|
 | Employee requests grid | Browse employees; edit status transitions, farm, preferred dates, and flight fields according to role |
-| Additional workers | Create temporary negative-number worker rows, add identity/contact details, save, and remove before submission |
+| Additional workers | Review read-only current worker requests; create temporary negative-number worker rows, add identity/contact details, save, and remove before submission |
 | Flight Entry | HR-only local CSV parser/demo; data is not uploaded or saved |
 | Accommodation Overview | Browse accommodations and maintain email roll-call selections |
 | Accommodation Management | HR-only local create/edit drafts; currently acknowledged as a save component but intentionally discarded by `form.js` |
@@ -63,11 +63,14 @@ Runtime data is message payload data, not a browser database or persisted applic
 
 - **Employee row:** employee number, full name, work program, optional HR birthdate, current status, request status, farm, preferred arrival/departure, and active flight fields.
 - **Flight row:** employee number plus flight number, carrier, origin, destination, combined LF DateTime, and request/farm/arrival values.
-- **Temporary worker:** session-local row ID and negative employee number; farm, name, work program, referrer, position, phone, email, and saved state.
+- **Temporary worker:** session-local row ID and negative employee number; Worksite, Role, Work Program, Rate, optional paired First Name/Last Name, Referrer, optional phone/email, and saved state.
+- **Current worker request:** row read from the pending requests table at root `160` (ready trigger `170`, Status field `175`), keyed by its unique negative `EmployeeNumber`. Its Status is displayed in Additional Workers; the row is also appended to the Employee Requests grid with unknown employee-only fields blank.
+- **Additional-worker output:** table root `151`; Worksite `152`, Role `153`, Rate `154`, First Name `155`, Referrer `156`, Phone Number `157`, Email `158`, Work Program `159`, Last Name `163`, and Status `174`. New requests are initialized as `Pending`; existing request Status values are preserved when saved. Negative employee numbers are kept only as in-session identifiers; the table has no stable row key.
 - **Accommodation record:** unit ID, property/accommodation name, type, address, status, ownership, rental dates, units, rooms, and approved capacity.
-- **Save bundle:** schema v2 `employee-request:save` with `operationId` and component requests for employee requests, additional workers, roll-call accommodations, and optional accommodation-management changes. A temporary flat `requests` alias retains legacy bridge compatibility.
+- **Save bundle:** schema v3 `employee-request:save` with `operationId` and component requests for employee requests, additional workers, roll-call accommodations, and optional accommodation-management changes. The bridge accepts v2 for legacy compatibility, but requires current additional-worker fields and validation.
 - **Local bookkeeping:** dirty row snapshots, original flight snapshots, save operation state, retry operation/fingerprint, and review-summary state live in React refs/state or form-script memory.
 - **Form table package:** `form.js` reads the Worksite table at root field 111 and listens for changes on field 112. It sends init schema v3 raw table rows keyed by Laserfiche labels and `tableColumns` metadata (`label`, `attributeName`, `componentType`, `fieldId`, and row count). The app also accepts legacy v2 packages during rollout. It maps labels to canonical row fields and checks the received columns against its configured contracts. Empty tables are reported as unverifiable, not as missing every column.
+- **User identity:** the bridge reads User Name from field `171` into initialization data. The app keeps it for future filtering; it is not currently used to filter requests.
 
 Only the Laserfiche form persists data. The page does not use browser storage or a backend. A reload loses unsaved and temporary-worker state and the in-memory review summary.
 
@@ -76,8 +79,8 @@ Only the Laserfiche form persists data. The page does not use browser storage or
 1. **Handshake and initialization**
    - `form.js` discovers the hosted frame and sends a hello retry loop.
    - The page replies ready, validates the origin/source, then receives one versioned init payload.
-   - The bridge waits for required employee, PII, work-program, accommodation, flight, worksite, and role readiness signals.
-   - The bridge packages raw rows keyed by Laserfiche labels and column metadata. The page maps labels using `src/config/formTables.ts`, joins employee, PII, and work-program rows, compares received columns with expected contracts, and returns a schema report to the bridge for logging. The app accepts init schema v2 for rollout compatibility; deploy the app before the v3 form script.
+   - The bridge waits for required employee, PII, work-program, accommodation, flight, worksite, pending-worker-request, and role readiness signals.
+   - The bridge packages raw rows keyed by Laserfiche labels and column metadata. The page maps labels using `src/config/formTables.ts`, joins employee, PII, and work-program rows, compares received columns with expected contracts, and returns a schema report to the bridge for logging. The app accepts init schema v2 for rollout compatibility. Deploy the updated form bridge before the app's new additional-worker schema; legacy worker payloads without the new required fields are rejected.
 
 2. **Role-based employee edit**
    - Manager and HR transitions are centralized in `src/process/requestStatus.ts`; the current matrix is in `src/process/request-status-matrix.md`.
@@ -88,12 +91,15 @@ Only the Laserfiche form persists data. The page does not use browser storage or
 
 3. **Additional worker and accommodation edits**
    - Bulk worker actions generate session-local negative employee numbers.
+   - Pending worker requests are read from root `160`, shown read-only in the Current Requests section, and included in the Employee Requests grid with blank employee-only data. Saving a negative-number row routes worker details to table `151`; if flight details are present, its employee number and flight fields are also written to table `71`. Nonnegative employee rows continue to table `71`.
+   - The output table has no persisted employee/request identifier. Pending worker rows are appended to table `151`; repeated saves of the same pending request can create duplicate output rows.
    - Roll-call toggles track Unit ID selections and differences from the form baseline.
    - Accommodation Management queues create/update drafts locally; it currently has no write destination.
 
 4. **Save and retry**
-   - `Save all changes` validates and combines pending components into one schema-v2 bundle.
-   - `form.js` writes components separately, records completed components, and returns success/error/partial information.
+   - `Save all changes` validates and combines pending components into one schema-v3 bundle.
+   - `form.js` writes nonnegative employee requests and negative-ID flight details to table `71`; negative-ID worker details and new additional-worker requests go to table `151`. It records completed writes and returns success/error/partial information.
+   - Manager employee requests mark `Rehire`; manager new-worker requests mark `ManagerHireRequest`. HR request saves mark `Flight`. These flags are independently recalculated after saved worker rows are removed.
    - The same bundle fingerprint reuses its operation ID so retries avoid duplicate writes.
    - Failed or partial operations retain unsaved data and surface completed-component counts.
 
@@ -108,7 +114,8 @@ Only the Laserfiche form persists data. The page does not use browser storage or
 - No automated test suite or test runner is present. Changes are primarily covered by manual/build verification.
 - Worker Accommodation and Reservations are placeholders.
 - Accommodation Management changes are intentionally not persisted; the page can queue and transmit them, but `form.js` discards them.
-- Position is included for additional-worker requests but has no configured output-table destination.
+- The additional-worker table has no stable request ID; saved-row removal relies on an in-memory mapping from the negative temporary employee number to its table row index.
+- Pending requests sourced from table `160` have a negative identifier for page-side identity, but table `151` does not persist that identifier. Routing a saved pending request to table `151` is append-only, so the bridge cannot update or deduplicate a previously saved request.
 - Saved standard employee rows cannot be removed from the page; only saved temporary-worker rows can be removed.
 - Legacy top-level save/init aliases and flat save `requests` remain for separate form/page deployment compatibility.
 - `formTables.ts` duplicates the frontend's consumption contract at the app boundary; keep expected table fields synchronized with the feature grids and mappings.
@@ -128,7 +135,7 @@ Only the Laserfiche form persists data. The page does not use browser storage or
 - Add unit/component tests for role transitions, flight propagation, payload shape, retry behavior, and submission guards.
 - Add integration tests using a mock Laserfiche message bridge.
 - Remove legacy aliases after both iframe deployments are consistently upgraded.
-- Add a real Position output field and complete all documented output-column mappings.
+- Add a stable identifier to additional-worker rows so saved requests can be recovered and managed after reloads.
 - Improve saved-row removal and audit/review behavior for standard employees.
 - Persist or reconstruct review summaries and save state safely across reloads where Laserfiche permits it.
 - Expand CI from build-only to lint, tests, and production artifact verification.
