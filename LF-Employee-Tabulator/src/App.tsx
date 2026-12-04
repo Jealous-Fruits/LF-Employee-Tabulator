@@ -91,7 +91,7 @@ function App() {
   const [activeTab, setActiveTab] = useState<PageTab>('employee-requests')
   const [userRole, setUserRole] = useState<UserRole | null>(null)
   const [temporaryWorkers, setTemporaryWorkers] = useState<TemporaryWorkerRow[]>([])
-  const [workerFarm, setWorkerFarm] = useState('')
+  const [workerWorksite, setWorkerWorksite] = useState('')
   const [workerCount, setWorkerCount] = useState('1')
   const [workerError, setWorkerError] = useState('')
   const [ready, setReady] = useState(false)
@@ -631,11 +631,11 @@ function App() {
     formWindow.current.postMessage(payload, LF_SANDBOX_ORIGIN)
   }
 
-  // Validate bulk-add input and create the requested worker rows for one farm.
+  // Validate bulk-add input and create the requested worker rows for one worksite.
   function addTemporaryWorkers() {
     const count = Number(workerCount)
-    if (!workerFarm) {
-      setWorkerError('Select a farm before adding workers.')
+    if (!workerWorksite) {
+      setWorkerError('Select a worksite before adding workers.')
       return
     }
     if (!Number.isSafeInteger(count) || count < 1 || count > MAX_WORKERS_PER_ADD) {
@@ -649,7 +649,7 @@ function App() {
       return {
         __lfRowId: `temporary-worker-${employeeNumber}`,
         Employee_Number: employeeNumber,
-        Farm: workerFarm,
+        Farm: workerWorksite,
         FullName: '',
         Workprogram: '',
         Referrer: '',
@@ -660,7 +660,7 @@ function App() {
       }
     })
     setTemporaryWorkers((current) => [...current, ...newWorkers])
-    setWorkerFarm('')
+    setWorkerWorksite('')
     setWorkerError('')
     setSaveNotice('')
   }
@@ -932,8 +932,8 @@ function App() {
           />
         ) : activeTab === 'additional-workers' ? (
           <AdditionalWorkersPanel
-            workerFarm={workerFarm}
-            setWorkerFarm={setWorkerFarm}
+            workerWorksite={workerWorksite}
+            setWorkerWorksite={setWorkerWorksite}
             workerCount={workerCount}
             setWorkerCount={setWorkerCount}
             worksites={worksites}

@@ -25,13 +25,13 @@ The live site URL is <https://jealous-fruits.github.io/LF-Employee-Tabulator/>. 
 
 Embed one hosted page at <https://jealous-fruits.github.io/LF-Employee-Tabulator/>. The URL does not use a `view` parameter; the supplied Role determines which fields are editable.
 
-The form script reads employees from table `93`, worksite choices from table `112`, Role from field `110`, employee PII from table `123`, employee workprograms from table `124`, accommodation definitions from table `134`, and active flight details from table `99`. The lookup-done signals for the PII and workprogram tables are fields `128` and `129`; the employee table-ready signal is field `97`. Accommodation readiness is signaled by a debounced change to the table's last column, field `147`. Flight table columns are read from the table root, rather than as separate field reads. Child field IDs remain in the bridge only where needed for readiness or writes.
+The form script reads employees from table `93`, Worksite choices from table `111` (change detection field `112`), Role from field `110`, employee PII from table `123`, employee workprograms from table `124`, accommodation definitions from table `134`, and active flight details from table `99`. The lookup-done signals for the PII and workprogram tables are fields `128` and `129`; the employee table-ready signal is field `97`. Accommodation readiness is signaled by a debounced change to the table's last column, field `147`. Flight table columns are read from the table root, rather than as separate field reads. Child field IDs remain in the bridge only where needed for readiness or writes.
 
 The grid displays employee number, name, Work Program, current status, request status, worksite, preferred arrival/departure, and the employee's active flight number, carrier, destination, date, and time. Birthdate is displayed to HR users only. Work Program and Birthdate are read-only. The Origin column is hidden but its data remains in the request rows and save flow. Only one active flight record is maintained per employee. Request Status, worksite, and preferred date are per employee; edits to a flight's carrier, route, date, or time update all displayed employees using that flight number.
 
-The Current Status and Request Status header filters are dropdowns. The Farm filter is also a dropdown, with the supplied worksite choices and a Blank option.
+The Current Status and Request Status header filters are dropdowns. The Worksite filter is also a dropdown, with the supplied worksite choices and a Blank option.
 
-The **Additional workers** tab allows any user to request a quantity of workers for a selected farm (up to 1,000 per add action), with optional name, Work Program, Referrer, Position, phone number, and email per worker. Work Program choices are `Canadian`, `LMIA`, `(AG-GUAT)`, `(AG-JAM)`, `(AG-MEX)`, `(AG-OTHER)`, `(SAWP-JAM)`, and `(SAWP-MEX)`; Position choices are `Tractor Operator`, `Field Hand`, `Plant Worker`, and `Forklift Operator`. Add another batch after selecting a different farm to make a multi-farm request. Each generated worker receives a unique negative employee number for routing as a temporary worker within the current page session. These rows are sent through the save message with Request Status `Requested`; flight and preferred-date fields remain blank/default. The selected Work Program and Referrer are written to output-table fields `132` and `133`; Position is included in the message to the form but is not yet written to an output-table field. Saved worker rows stay visible and can be removed before submitting the form; removal deletes the matching temporary-worker row from output table `71`. This removal control applies only to additional-worker requests; saved employee request rows cannot currently be removed from the page.
+The **Additional workers** tab allows any user to request a quantity of workers for a selected worksite (up to 1,000 per add action), with optional name, Work Program, Referrer, Position, phone number, and email per worker. Work Program choices are `Canadian`, `LMIA`, `(AG-GUAT)`, `(AG-JAM)`, `(AG-MEX)`, `(AG-OTHER)`, `(SAWP-JAM)`, and `(SAWP-MEX)`; Position choices are `Tractor Operator`, `Field Hand`, `Plant Worker`, and `Forklift Operator`. Add another batch after selecting a different worksite to make a multi-worksite request. Each generated worker receives a unique negative employee number for routing as a temporary worker within the current page session. These rows are sent through the save message with Request Status `Requested`; flight and preferred-date fields remain blank/default. The selected Work Program and Referrer are written to output-table fields `132` and `133`; Position is included in the message to the form but is not yet written to an output-table field. Saved worker rows stay visible and can be removed before submitting the form; removal deletes the matching temporary-worker row from output table `71`. This removal control applies only to additional-worker requests; saved employee request rows cannot currently be removed from the page.
 
 The HR-only **Flight Entry** demo tab accepts a worker-flight CSV and displays the parsed values in a table using the first row as headers. Parsing happens locally in the browser; this proof of concept does not upload, join, or save the CSV data. Tabs remain hidden until the initial data package has been received and validated.
 
@@ -48,7 +48,7 @@ Access Administration remains in Laserfiche. Group Move is not a separate tab; b
 
 Only `HR` and `Manager` are recognized roles. An absent or unknown role leaves the grid read-only and displays an error. The current Request status transition matrix is documented in [`src/process/request-status-matrix.md`](src/process/request-status-matrix.md) and implemented in `src/process/requestStatus.ts`.
 
-Farm and requested date are editable for eligible Manager statuses other than Blank, `Arrived`, and booked statuses. Flight fields are editable for HR only in booked statuses; carrier, route, date, and time remain locked until a flight number is entered. The legacy `Return Flight Booked` status remains available for existing records, but is not offered as a transition. Preferred arrival/departure dates are constrained to tomorrow or later.
+Worksite and requested date are editable for eligible Manager statuses other than Blank, `Arrived`, and booked statuses. Flight fields are editable for HR only in booked statuses; carrier, route, date, and time remain locked until a flight number is entered. The legacy `Return Flight Booked` status remains available for existing records, but is not offered as a transition. Preferred arrival/departure dates are constrained to tomorrow or later.
 
 The employee grid labels the employee's existing status as **Status** and the request workflow status as **Request**.
 
@@ -62,7 +62,7 @@ The page receives one versioned `employee-tabulator:init` payload. Version 3 sen
   schemaVersion: 3,
   data: {
     role: "HR",
-    shared: { worksites: [{ Farm: "North Farm" }, { Farm: "South Farm" }] },
+    shared: { worksites: [{ Worksite: "North Farm" }, { Worksite: "South Farm" }] },
     tabs: {
       employeeRequests: {
         employees: [{ EmployeeNumber: "4790", FullName: "Diaz Rodriguez, Camila", Status: "Active" }],
@@ -88,13 +88,13 @@ The page receives one versioned `employee-tabulator:init` payload. Version 3 sen
     },
     Role: "HR",
     employees: [{ EmployeeNumber: "4790", FullName: "Diaz Rodriguez, Camila", Status: "Active" }],
-    worksites: [{ Farm: "North Farm" }, { Farm: "South Farm" }],
+    worksites: [{ Worksite: "North Farm" }, { Worksite: "South Farm" }],
     flights: [{ EmployeeNumber: "4790", RequestStatus: "Requested", Farm: "North Farm", FlightNumber: "AC123" }],
   },
 }
 ```
 
-The required data components are employee table `93` (ready signal `97`), employee PII `123` (ready signal `128`, HR only), employee Work Programs `124` (ready signal `129`), accommodation table `134` (debounced last-column signal `147`), flight table `99` (lookup-ready field `101`), worksites `112`, and role `110`. The form logs the required component names/field IDs at startup and a component-ready message as each signal arrives. Until the initial package is sent, it logs the remaining components every 10 seconds. It does not log row contents. The app maps table labels according to `src/config/formTables.ts`, joins employee, PII, and work-program rows by employee number, and includes Birthdate only for HR. The package builder omits tabs the current role cannot access.
+The required data components are employee table `93` (ready signal `97`), employee PII `123` (ready signal `128`, HR only), employee Work Programs `124` (ready signal `129`), accommodation table `134` (debounced last-column signal `147`), flight table `99` (lookup-ready field `101`), Worksite table `111` (change signal `112`), and role `110`. The form logs the required component names/field IDs at startup and a component-ready message as each signal arrives. Until the initial package is sent, it logs the remaining components every 10 seconds. It does not log row contents. The app maps table labels according to `src/config/formTables.ts`, joins employee, PII, and work-program rows by employee number, and includes Birthdate only for HR. The package builder omits tabs the current role cannot access.
 
 Autocomplete suggestions include flights with a future date and flights today only when their time is still ahead; past or undated flights are not suggested. Existing flight data remains available for lookup if a number is entered manually. Selecting an existing flight number fills its carrier, route, and date/time; entering a new number clears those details for manual entry. Date/time values use the LFForm DateTime shape `{ dateStr, timeStr? }`.
 

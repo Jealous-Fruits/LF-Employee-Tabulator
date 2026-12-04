@@ -1,29 +1,30 @@
 const FIELD_IDS = Object.freeze({
-  employeeTable: 93,
-  employeeTableReady: 97,
-  employeePii: 123,
-  employeePiiReady: 128,
-  employeeWorkprograms: 124,
-  employeeWorkprogramsReady: 129,
-  accommodations: 134,
-  accommodationsReady: 147,
-  accommodationColumns: {
-    unitId: 135,
-    propertyName: 136,
-    accommodationName: 137,
+  employeeTable: { table: 93, ready: 97 },
+  employeePii: { table: 123, ready: 128 },
+  employeeWorkprograms: { table: 124, ready: 129 },
+  accommodations: {
+    table: 134,
+    ready: 147,
+    columns: {
+      unitId: 135,
+      propertyName: 136,
+      accommodationName: 137,
+    },
   },
-  rollCallTable: 148,
-  rollCallUnitId: 149,
+  rollCall: { table: 148, unitId: 149 },
   sectionsActioned: 150,
   flight: {
     table: 99,
-    number: 101,
+    ready: 101,
   },
-  request: {
-    role: 110,
-    farmTable: 112,
-    outputTable: 71,
-    output: {
+  worksites: {
+    table: 111,
+    ready: 112,
+  },
+  request: { role: 110 },
+  output: {
+    table: 71,
+    columns: {
       employeeNumber: 72,
       fullName: 73,
       status: 74,
@@ -53,16 +54,31 @@ const SECTION_ACTIONED_OPTIONS = [
   "AccommodationManagement",
 ];
 const DATA_COMPONENTS = Object.freeze({
-  employeeTable: { valueFieldId: FIELD_IDS.employeeTable, readyFieldId: FIELD_IDS.employeeTableReady },
-  employeePii: { valueFieldId: FIELD_IDS.employeePii, readyFieldId: FIELD_IDS.employeePiiReady },
-  employeeWorkprograms: { valueFieldId: FIELD_IDS.employeeWorkprograms, readyFieldId: FIELD_IDS.employeeWorkprogramsReady },
-  accommodations: { valueFieldId: FIELD_IDS.accommodations, readyFieldId: FIELD_IDS.accommodationsReady },
-  flightTable: {
-    valueFieldId: FIELD_IDS.flight.table,
-    readyFieldId: FIELD_IDS.flight.number,
+  employeeTable: {
+    table: FIELD_IDS.employeeTable.table,
+    ready: FIELD_IDS.employeeTable.ready,
   },
-  worksites: { valueFieldId: FIELD_IDS.request.farmTable, readyFieldId: FIELD_IDS.request.farmTable },
-  role: { valueFieldId: FIELD_IDS.request.role, readyFieldId: FIELD_IDS.request.role },
+  employeePii: {
+    table: FIELD_IDS.employeePii.table,
+    ready: FIELD_IDS.employeePii.ready,
+  },
+  employeeWorkprograms: {
+    table: FIELD_IDS.employeeWorkprograms.table,
+    ready: FIELD_IDS.employeeWorkprograms.ready,
+  },
+  accommodations: {
+    table: FIELD_IDS.accommodations.table,
+    ready: FIELD_IDS.accommodations.ready,
+  },
+  flightTable: {
+    table: FIELD_IDS.flight.table,
+    ready: FIELD_IDS.flight.ready,
+  },
+  worksites: {
+    table: FIELD_IDS.worksites.table,
+    ready: FIELD_IDS.worksites.ready,
+  },
+  role: { field: FIELD_IDS.request.role, ready: FIELD_IDS.request.role },
 });
 const TAB_DEFINITIONS = Object.freeze({
   employeeRequests: { roles: ["HR", "Manager"], saveEnabled: true },
@@ -284,7 +300,7 @@ function readFlightRows() {
 
 function readEmployeeRows() {
   const employeeTable = LFForm.getFieldValues({
-    fieldId: FIELD_IDS.employeeTable,
+    fieldId: FIELD_IDS.employeeTable.table,
   });
   return toTabulatorData(employeeTable, "employees").rows;
 }
@@ -301,27 +317,29 @@ function normalizeUnitId(value) {
 }
 
 function readEmployeePiiRows() {
-  const rawValues = LFForm.getFieldValues({ fieldId: FIELD_IDS.employeePii });
+  const rawValues = LFForm.getFieldValues({
+    fieldId: FIELD_IDS.employeePii.table,
+  });
   return toTabulatorData(rawValues, "employeePii").rows;
 }
 
 function readEmployeeWorkprogramRows() {
   const rawValues = LFForm.getFieldValues({
-    fieldId: FIELD_IDS.employeeWorkprograms,
+    fieldId: FIELD_IDS.employeeWorkprograms.table,
   });
   return toTabulatorData(rawValues, "employeeWorkprograms").rows;
 }
 
 function readAccommodationTable() {
   const rawValues = LFForm.getFieldValues({
-    fieldId: FIELD_IDS.accommodations,
+    fieldId: FIELD_IDS.accommodations.table,
   });
   return toTabulatorData(rawValues, "accommodations");
 }
 
 function readRollCallTable() {
   const rawValues = LFForm.getFieldValues({
-    fieldId: FIELD_IDS.rollCallTable,
+    fieldId: FIELD_IDS.rollCall.table,
   });
   return toTabulatorData(rawValues, "rollCall");
 }
@@ -349,7 +367,7 @@ function readRollCallAccommodationUnitIds(allowMissingField = false) {
   const table = readRollCallTable();
   return readTableColumnValues(
     table,
-    FIELD_IDS.rollCallUnitId,
+    FIELD_IDS.rollCall.unitId,
     "roll-call accommodation table",
     allowMissingField,
   )
@@ -364,12 +382,12 @@ function readRollCallAccommodationUnitIds(allowMissingField = false) {
 
 function readOutputEmployeeNumbers() {
   const rawValues = LFForm.getFieldValues({
-    fieldId: FIELD_IDS.request.outputTable,
+    fieldId: FIELD_IDS.output.table,
   });
   const table = toTabulatorData(rawValues, "requestOutput");
   return readTableColumnValues(
     table,
-    FIELD_IDS.request.output.employeeNumber,
+    FIELD_IDS.output.columns.employeeNumber,
     "employee request output table",
   ).map(tableFieldText);
 }
@@ -436,7 +454,7 @@ async function updateSectionsActioned(updates) {
 
 function buildSharedData() {
   const worksites = toTabulatorData(
-    LFForm.getFieldValues({ fieldId: FIELD_IDS.request.farmTable }),
+    LFForm.getFieldValues({ fieldId: FIELD_IDS.worksites.table }),
     "worksites",
   ).rows;
   return { worksites };
@@ -465,19 +483,19 @@ function buildAccommodationOverviewTabData() {
   const rollCallUnitIds = readRollCallAccommodationUnitIds(true);
   const unitIds = readTableColumnValues(
     accommodationTable,
-    FIELD_IDS.accommodationColumns.unitId,
+    FIELD_IDS.accommodations.columns.unitId,
     "accommodation table",
     true,
   );
   const accommodationNames = readTableColumnValues(
     accommodationTable,
-    FIELD_IDS.accommodationColumns.accommodationName,
+    FIELD_IDS.accommodations.columns.accommodationName,
     "accommodation table",
     true,
   );
   const propertyNames = readTableColumnValues(
     accommodationTable,
-    FIELD_IDS.accommodationColumns.propertyName,
+    FIELD_IDS.accommodations.columns.propertyName,
     "accommodation table",
     true,
   );
@@ -843,7 +861,7 @@ async function appendEmployeeRequestsToOutputTable(requests) {
   const firstIndex = readOutputEmployeeNumbers().length;
 
   await LFForm.addRow(
-    { fieldId: FIELD_IDS.request.outputTable },
+    { fieldId: FIELD_IDS.output.table },
     requests.length,
   );
 
@@ -857,85 +875,85 @@ async function appendEmployeeRequestsToOutputTable(requests) {
     fieldWrites.push(
       setOutputFieldValue(
         "employeeNumber",
-        FIELD_IDS.request.output.employeeNumber,
+        FIELD_IDS.output.columns.employeeNumber,
         index,
         String(request.Employee_Number ?? ""),
       ),
       setOutputFieldValue(
         "status",
-        FIELD_IDS.request.output.status,
+        FIELD_IDS.output.columns.status,
         index,
         requestTextOrDefault(request.Request_Status, "Cancel"),
       ),
       setOutputFieldValue(
         "farm",
-        FIELD_IDS.request.output.farm,
+        FIELD_IDS.output.columns.farm,
         index,
         requestTextOrDefault(request.Farm, "TBD"),
       ),
       setOutputFieldValue(
         "preferredArrival",
-        FIELD_IDS.request.output.preferredArrival,
+        FIELD_IDS.output.columns.preferredArrival,
         index,
         requestDateTime(request.Preferred_Arrival_By),
       ),
       setOutputFieldValue(
         "flightNumber",
-        FIELD_IDS.request.output.flightNumber,
+        FIELD_IDS.output.columns.flightNumber,
         index,
         requestTextOrDefault(request.Flight_Number, "TBD"),
       ),
       setOutputFieldValue(
         "carrier",
-        FIELD_IDS.request.output.carrier,
+        FIELD_IDS.output.columns.carrier,
         index,
         String(request.Flight_Carrier ?? ""),
       ),
       setOutputFieldValue(
         "origin",
-        FIELD_IDS.request.output.origin,
+        FIELD_IDS.output.columns.origin,
         index,
         String(request.Flight_Origin ?? ""),
       ),
       setOutputFieldValue(
         "destination",
-        FIELD_IDS.request.output.destination,
+        FIELD_IDS.output.columns.destination,
         index,
         String(request.Flight_Destination ?? ""),
       ),
       setOutputFieldValue(
         "flightDateTime",
-        FIELD_IDS.request.output.flightDateTime,
+        FIELD_IDS.output.columns.flightDateTime,
         index,
         requestDateTime(request.Flight_DateTime),
       ),
       setOutputFieldValue(
         "phoneNumber",
-        FIELD_IDS.request.output.phoneNumber,
+        FIELD_IDS.output.columns.phoneNumber,
         index,
         String(request.PhoneNumber ?? ""),
       ),
       setOutputFieldValue(
         "email",
-        FIELD_IDS.request.output.email,
+        FIELD_IDS.output.columns.email,
         index,
         String(request.Email ?? ""),
       ),
       setOutputFieldValue(
         "newHireName",
-        FIELD_IDS.request.output.newHireName,
+        FIELD_IDS.output.columns.newHireName,
         index,
         newHireName,
       ),
       setOutputFieldValue(
         "workprogram",
-        FIELD_IDS.request.output.workprogram,
+        FIELD_IDS.output.columns.workprogram,
         index,
         String(request.Workprogram ?? ""),
       ),
       setOutputFieldValue(
         "referrer",
-        FIELD_IDS.request.output.referrer,
+        FIELD_IDS.output.columns.referrer,
         index,
         String(request.Referrer ?? ""),
       ),
@@ -949,7 +967,7 @@ async function appendEmployeeRequestsToOutputTable(requests) {
     for (let index = firstIndex + requests.length - 1; index >= firstIndex; index--) {
       try {
         await LFForm.deleteRow(
-          { fieldId: FIELD_IDS.request.outputTable },
+          { fieldId: FIELD_IDS.output.table },
           index,
         );
       } catch (error) {
@@ -994,7 +1012,7 @@ async function synchronizeRollCallAccommodationRows(requests) {
   const desiredUnitIds = new Set(desired.map((request) => normalizeUnitId(request.UnitID)));
   const existingValues = readTableColumnValues(
     readRollCallTable(),
-    FIELD_IDS.rollCallUnitId,
+    FIELD_IDS.rollCall.unitId,
     "roll-call accommodation table",
   );
   const retainedUnitIds = new Set();
@@ -1015,13 +1033,13 @@ async function synchronizeRollCallAccommodationRows(requests) {
   const firstAddedIndex = existingValues.length;
   if (rowsToAdd.length > 0) {
     await LFForm.addRow(
-      { fieldId: FIELD_IDS.rollCallTable },
+      { fieldId: FIELD_IDS.rollCall.table },
       rowsToAdd.length,
     );
     const fieldWrites = rowsToAdd.map((request, offset) =>
       setOutputFieldValue(
         "rollCallUnitId",
-        FIELD_IDS.rollCallUnitId,
+        FIELD_IDS.rollCall.unitId,
         firstAddedIndex + offset,
         request.UnitID,
       ),
@@ -1035,7 +1053,7 @@ async function synchronizeRollCallAccommodationRows(requests) {
         index--) {
         try {
           await LFForm.deleteRow(
-            { fieldId: FIELD_IDS.rollCallTable },
+            { fieldId: FIELD_IDS.rollCall.table },
             index,
           );
         } catch (error) {
@@ -1059,7 +1077,7 @@ async function synchronizeRollCallAccommodationRows(requests) {
 
   for (const index of indicesToDelete.sort((left, right) => right - left)) {
     await LFForm.deleteRow(
-      { fieldId: FIELD_IDS.rollCallTable },
+      { fieldId: FIELD_IDS.rollCall.table },
       index,
     );
   }
@@ -1157,7 +1175,7 @@ async function removeTemporaryWorkerRows(employeeNumbers) {
     .sort((left, right) => right - left);
   for (const index of indicesToDelete) {
     await LFForm.deleteRow(
-      { fieldId: FIELD_IDS.request.outputTable },
+      { fieldId: FIELD_IDS.output.table },
       index,
     );
   }
@@ -1439,7 +1457,7 @@ LFForm.onFieldChange(
     markDataComponentReceived("employeeTable");
     sendDataToTabulator();
   },
-  { fieldId: FIELD_IDS.employeeTableReady },
+  { fieldId: FIELD_IDS.employeeTable.ready },
 );
 
 LFForm.onFieldChange(
@@ -1447,7 +1465,7 @@ LFForm.onFieldChange(
     markDataComponentReceived("employeePii");
     sendDataToTabulator();
   },
-  { fieldId: FIELD_IDS.employeePiiReady },
+  { fieldId: FIELD_IDS.employeePii.ready },
 );
 
 LFForm.onFieldChange(
@@ -1455,7 +1473,7 @@ LFForm.onFieldChange(
     markDataComponentReceived("employeeWorkprograms");
     sendDataToTabulator();
   },
-  { fieldId: FIELD_IDS.employeeWorkprogramsReady },
+  { fieldId: FIELD_IDS.employeeWorkprograms.ready },
 );
 
 LFForm.onFieldChange(
@@ -1463,7 +1481,7 @@ LFForm.onFieldChange(
     markDataComponentReceived("accommodations");
     sendDataToTabulator();
   }),
-  { fieldId: FIELD_IDS.accommodationsReady },
+  { fieldId: FIELD_IDS.accommodations.ready },
 );
 
 LFForm.onFieldChange(
@@ -1471,7 +1489,7 @@ LFForm.onFieldChange(
     markDataComponentReceived("flightTable");
     sendDataToTabulator();
   },
-  { fieldId: FIELD_IDS.flight.number },
+  { fieldId: FIELD_IDS.flight.ready },
 );
 
 LFForm.onFieldChange(
@@ -1479,7 +1497,7 @@ LFForm.onFieldChange(
     markDataComponentReceived("worksites");
     sendDataToTabulator();
   },
-  { fieldId: FIELD_IDS.request.farmTable },
+  { fieldId: FIELD_IDS.worksites.ready },
 );
 
 LFForm.onFieldChange(

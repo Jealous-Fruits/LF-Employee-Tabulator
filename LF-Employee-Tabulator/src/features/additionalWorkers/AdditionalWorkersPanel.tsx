@@ -2,8 +2,8 @@ import type { TemporaryWorkerRow } from '../../types'
 import { MAX_WORKERS_PER_ADD, NEW_WORKER_POSITION_OPTIONS, NEW_WORKER_PROGRAM_OPTIONS } from './model'
 
 type Props = {
-  workerFarm: string
-  setWorkerFarm: (value: string) => void
+  workerWorksite: string
+  setWorkerWorksite: (value: string) => void
   workerCount: string
   setWorkerCount: (value: string) => void
   worksites: string[]
@@ -18,7 +18,7 @@ type Props = {
 }
 
 export function AdditionalWorkersPanel(props: Props) {
-  const { workerFarm, setWorkerFarm, workerCount, setWorkerCount, worksites, ready, saving, addTemporaryWorkers, workerError, temporaryWorkers, updateTemporaryWorker, removeTemporaryWorker, unsavedWorkerCount } = props
+  const { workerWorksite, setWorkerWorksite, workerCount, setWorkerCount, worksites, ready, saving, addTemporaryWorkers, workerError, temporaryWorkers, updateTemporaryWorker, removeTemporaryWorker, unsavedWorkerCount } = props
   return (
           <div id="additional-workers-panel" role="tabpanel" aria-labelledby="additional-workers-tab">
             {/* Controls and editable list for workers requested beyond current employees. */}
@@ -26,12 +26,12 @@ export function AdditionalWorkersPanel(props: Props) {
               <div className="table-title"><span className="section-index">02</span><h2>Request additional workers</h2><span className="count-chip">{temporaryWorkers.length}</span></div>
             </div>
             <div className="worker-request-panel">
-              <p className="worker-request-intro">Add workers for one farm at a time. Select another farm and add more workers to build a multi-farm request. Name, work program, referrer, position, and contact details are optional.</p>
+              <p className="worker-request-intro">Add workers for one worksite at a time. Select another worksite and add more workers to build a multi-worksite request. Name, work program, referrer, position, and contact details are optional.</p>
               <div className="worker-request-controls">
                 <label>
-                  Farm
-                  <select value={workerFarm} onChange={(event) => setWorkerFarm(event.target.value)} disabled={!ready || saving} required>
-                    <option value="">Select a farm</option>
+                  Worksite
+                  <select value={workerWorksite} onChange={(event) => setWorkerWorksite(event.target.value)} disabled={!ready || saving} required>
+                    <option value="">Select a worksite</option>
                     {worksites.map((worksite) => <option key={worksite} value={worksite}>{worksite}</option>)}
                   </select>
                 </label>
@@ -53,14 +53,14 @@ export function AdditionalWorkersPanel(props: Props) {
               </div>
               {workerError && <p className="form-error" role="alert">{workerError}</p>}
               {!ready ? (
-                <p className="worker-empty">Waiting for the farm list from Laserfiche.</p>
+                <p className="worker-empty">Waiting for the worksite list from Laserfiche.</p>
               ) : temporaryWorkers.length === 0 ? (
                 <p className="worker-empty">No additional workers added yet.</p>
               ) : (
                 <div className="worker-list-wrap">
                   <table className="worker-list">
                     <thead>
-                      <tr><th>Farm</th><th>Name (optional)</th><th>Work Program (optional)</th><th>Referrer (optional)</th><th>Position (optional)</th><th>Phone number (optional)</th><th>Email (optional)</th><th>Save status</th><th><span className="sr-only">Actions</span></th></tr>
+                      <tr><th>Worksite</th><th>Name (optional)</th><th>Work Program (optional)</th><th>Referrer (optional)</th><th>Position (optional)</th><th>Phone number (optional)</th><th>Email (optional)</th><th>Save status</th><th><span className="sr-only">Actions</span></th></tr>
                     </thead>
                     <tbody>
                       {temporaryWorkers.map((worker, index) => (

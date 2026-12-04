@@ -194,7 +194,7 @@ function buildEmployeeRequestsInitData(data: Record<string, unknown>) {
     ? worksiteInput
     : Array.isArray(worksiteInput)
       ? normalizeFormTableRows('worksites', worksiteInput, tableColumns)
-        .map((row) => String(row.Farm ?? '').trim())
+        .map((row) => String(row.Worksite ?? '').trim())
         .filter(Boolean)
       : worksiteInput
   const accommodationInput = accommodationOverview.accommodations ??

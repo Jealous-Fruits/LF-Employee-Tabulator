@@ -83,7 +83,10 @@ const FORM_TABLE_SCHEMAS = {
   worksites: {
     name: 'worksites table',
     columns: [
-      { field: 'Farm', labels: ['Farm_Name', 'Name', 'Worksite', 'WorksiteName'] },
+      {
+        field: 'Worksite',
+        labels: ['Farm', 'Farm_Name', 'Name', 'WorksiteName'],
+      },
     ],
   },
 } satisfies Record<string, FormTableSchema>
