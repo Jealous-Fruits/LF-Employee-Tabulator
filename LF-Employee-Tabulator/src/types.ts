@@ -33,6 +33,7 @@ export type TemporaryWorkerRow = {
 
 export type CurrentWorkerRequest = {
   Employee_Number: string
+  FullName: string
   Worksite: string
   Role: string
   WorkProgram: string

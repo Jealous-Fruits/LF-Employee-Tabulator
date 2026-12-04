@@ -64,6 +64,8 @@ const FIELD_IDS = Object.freeze({
 const INIT_SCHEMA_VERSION = 3;
 const SAVE_SCHEMA_VERSION = 3;
 const SUPPORTED_SAVE_SCHEMA_VERSIONS = [2, SAVE_SCHEMA_VERSION];
+const INITIAL_DATA_SEND_DEBOUNCE_MS = 1000;
+const INITIAL_DATA_SEND_MAX_WAIT_MS = 20000;
 const SECTION_ACTIONED_OPTIONS = [
   "Rehire",
   "ManagerHireRequest",
@@ -127,7 +129,25 @@ function debounce(func, delay = 500) {
   };
 }
 
-function toTabulatorData(input, tableName) {
+function isBlankTableValue(value) {
+  if (value == null) return true;
+  if (typeof value === "string") return value.trim() === "";
+  if (
+    typeof value === "number" ||
+    typeof value === "boolean" ||
+    typeof value === "bigint"
+  ) {
+    return false;
+  }
+  if (value instanceof Date) return Number.isNaN(value.getTime());
+  if (Array.isArray(value)) return value.every(isBlankTableValue);
+  if (typeof value === "object") {
+    return Object.values(value).every(isBlankTableValue);
+  }
+  return String(value).trim() === "";
+}
+
+function toTabulatorData(input, tableName, filterBlankRows = false) {
   const records = Array.isArray(input)
     ? input
     : input == null || input === ""
@@ -179,7 +199,7 @@ function toTabulatorData(input, tableName) {
   }
 
   const columns = [...columnMap.values()];
-  const rows = componentsByRow.map((components) => {
+  const allRows = componentsByRow.map((components) => {
     const row = Object.fromEntries(columns.map(({ field }) => [field, ""]));
 
     for (const component of components) {
@@ -192,11 +212,16 @@ function toTabulatorData(input, tableName) {
 
     return row;
   });
+  const rows = filterBlankRows
+    ? allRows.filter((row) =>
+      Object.values(row).some((value) => !isBlankTableValue(value)),
+    )
+    : allRows;
 
   const columnMetadata = [...discoveredColumns.values()];
   if (activeTableColumnReport) {
     activeTableColumnReport[tableName] = {
-      rowCount: records.length,
+      rowCount: rows.length,
       columns: columnMetadata,
     };
   }
@@ -215,6 +240,8 @@ let tabulatorWindow = null;
 let helloTimer = null;
 let roleReady = false;
 let initialDataSent = false;
+let initialDataSendDebounceTimer = null;
+let initialDataSendMaxWaitTimer = null;
 let helloScanLogged = false;
 let saveInProgress = false;
 let submissionBlocked = false;
@@ -320,14 +347,14 @@ console.info("[LF bridge] script started", {
 
 function readFlightRows() {
   const rawValues = LFForm.getFieldValues({ fieldId: FIELD_IDS.flight.table });
-  return toTabulatorData(rawValues, "flights").rows;
+  return toTabulatorData(rawValues, "flights", true).rows;
 }
 
 function readEmployeeRows() {
   const employeeTable = LFForm.getFieldValues({
     fieldId: FIELD_IDS.employeeTable.table,
   });
-  return toTabulatorData(employeeTable, "employees").rows;
+  return toTabulatorData(employeeTable, "employees", true).rows;
 }
 
 function tableFieldText(value) {
@@ -345,21 +372,21 @@ function readEmployeePiiRows() {
   const rawValues = LFForm.getFieldValues({
     fieldId: FIELD_IDS.employeePii.table,
   });
-  return toTabulatorData(rawValues, "employeePii").rows;
+  return toTabulatorData(rawValues, "employeePii", true).rows;
 }
 
 function readEmployeeWorkprogramRows() {
   const rawValues = LFForm.getFieldValues({
     fieldId: FIELD_IDS.employeeWorkprograms.table,
   });
-  return toTabulatorData(rawValues, "employeeWorkprograms").rows;
+  return toTabulatorData(rawValues, "employeeWorkprograms", true).rows;
 }
 
 function readAccommodationTable() {
   const rawValues = LFForm.getFieldValues({
     fieldId: FIELD_IDS.accommodations.table,
   });
-  return toTabulatorData(rawValues, "accommodations");
+  return toTabulatorData(rawValues, "accommodations", true);
 }
 
 function readRollCallTable() {
@@ -428,7 +455,16 @@ function readPendingWorkerRequestRows() {
   const rawValues = LFForm.getFieldValues({
     fieldId: FIELD_IDS.pendingWorkerRequests.table,
   });
-  return toTabulatorData(rawValues, "pendingWorkerRequests").rows;
+  return toTabulatorData(rawValues, "pendingWorkerRequests", true).rows.map(
+    (request) => {
+      const firstName = String(request.FirstName ?? "").trim();
+      const lastName = String(request.LastName ?? "").trim();
+      return {
+        ...request,
+        FullName: firstName || lastName ? `${lastName}, ${firstName}` : "",
+      };
+    },
+  );
 }
 
 function readUserRole() {
@@ -506,6 +542,7 @@ function buildSharedData() {
   const worksites = toTabulatorData(
     LFForm.getFieldValues({ fieldId: FIELD_IDS.worksites.table }),
     "worksites",
+    true,
   ).rows;
   return { worksites };
 }
@@ -628,18 +665,35 @@ function markDataComponentReceived(name) {
   });
 }
 
-function sendDataToTabulator() {
+function sendInitialDataPackage(force = false) {
   if (!tabulatorWindow || initialDataSent) return;
   const role = readUserRole();
   if (role) markDataComponentReceived("role");
-  if (!role && !roleReady) return;
 
-  const requiredNames = requiredDataComponents(role).map(({ name }) => name);
-  if (requiredNames.some((name) => !receivedDataComponents.has(name))) return;
+  const missingComponents = requiredDataComponents(role)
+    .filter(({ name }) => !receivedDataComponents.has(name))
+    .map(({ name }) => name);
+  if (missingComponents.length > 0 && !force) return;
+
+  if (initialDataSendDebounceTimer !== null) {
+    clearTimeout(initialDataSendDebounceTimer);
+    initialDataSendDebounceTimer = null;
+  }
+  if (initialDataSendMaxWaitTimer !== null) {
+    clearTimeout(initialDataSendMaxWaitTimer);
+    initialDataSendMaxWaitTimer = null;
+  }
+
+  if (missingComponents.length > 0) {
+    console.warn("[LF bridge] sending initial data package with missing components", {
+      missingComponents,
+    });
+  }
 
   const payload = buildInitialDataPackage(role);
   tabulatorWindow.postMessage(payload, TABULATOR_ORIGIN);
   initialDataSent = true;
+  clearInterval(readinessLogTimer);
   console.info("[LF bridge] initial data package sent", {
     components: Object.keys(payload.data.tabs),
     employeeCount: payload.data.employees.length,
@@ -648,6 +702,31 @@ function sendDataToTabulator() {
     accommodationCount:
       payload.data.tabs.accommodationOverview.accommodations.length,
   });
+}
+
+function sendDataToTabulator() {
+  if (!tabulatorWindow || initialDataSent) return;
+  const role = readUserRole();
+  if (role) markDataComponentReceived("role");
+
+  if (initialDataSendMaxWaitTimer === null) {
+    initialDataSendMaxWaitTimer = setTimeout(
+      () => sendInitialDataPackage(true),
+      INITIAL_DATA_SEND_MAX_WAIT_MS,
+    );
+  }
+
+  const missingComponents = requiredDataComponents(role)
+    .some(({ name }) => !receivedDataComponents.has(name));
+  if (missingComponents) return;
+
+  if (initialDataSendDebounceTimer !== null) {
+    clearTimeout(initialDataSendDebounceTimer);
+  }
+  initialDataSendDebounceTimer = setTimeout(
+    () => sendInitialDataPackage(),
+    INITIAL_DATA_SEND_DEBOUNCE_MS,
+  );
 }
 
 const startupRole = readUserRole();

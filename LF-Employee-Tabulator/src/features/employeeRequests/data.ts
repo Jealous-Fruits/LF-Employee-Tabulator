@@ -188,25 +188,36 @@ function buildEmployeeRequestsInitData(data: Record<string, unknown>) {
       'pendingWorkerRequests',
       pendingWorkerRequestInput,
       tableColumns,
-    ).map((request): CurrentWorkerRequest => ({
-      Employee_Number: String(request.Employee_Number ?? '').trim(),
-      Worksite: String(request.Worksite ?? ''),
-      Role: String(request.Role ?? ''),
-      WorkProgram: String(request.WorkProgram ?? ''),
-      Rate: String(request.Rate ?? ''),
-      FirstName: String(request.FirstName ?? ''),
-      LastName: String(request.LastName ?? ''),
-      Status: String(request.Status ?? ''),
-      Referrer: String(request.Referrer ?? ''),
-      PhoneNumber: String(request.PhoneNumber ?? ''),
-      Email: String(request.Email ?? ''),
-    }))
+    ).map((request): CurrentWorkerRequest => {
+      const firstName = String(request.FirstName ?? '').trim()
+      const lastName = String(request.LastName ?? '').trim()
+      return {
+        Employee_Number: String(request.Employee_Number ?? '').trim(),
+        Worksite: String(request.Worksite ?? ''),
+        Role: String(request.Role ?? ''),
+        WorkProgram: String(request.WorkProgram ?? ''),
+        Rate: String(request.Rate ?? ''),
+        FirstName: String(request.FirstName ?? ''),
+        LastName: String(request.LastName ?? ''),
+        FullName: String(
+          request.FullName ??
+            (firstName || lastName ? `${lastName}, ${firstName}` : ''),
+        ),
+        Status: String(request.Status ?? ''),
+        Referrer: String(request.Referrer ?? ''),
+        PhoneNumber: String(request.PhoneNumber ?? ''),
+        Email: String(request.Email ?? ''),
+      }
+    })
     : []
   const pendingRequestNumbers = new Set<string>()
-  for (const request of currentWorkerRequests) {
+  for (const [index, request] of currentWorkerRequests.entries()) {
     const employeeNumber = Number(request.Employee_Number)
     if (!request.Employee_Number || !Number.isInteger(employeeNumber) || employeeNumber >= 0) {
-      throw new Error('Pending worker requests must have a unique negative EmployeeNumber.')
+      const receivedNumber = request.Employee_Number || '(blank)'
+      throw new Error(
+        `Pending worker request row ${index + 1} has invalid EmployeeNumber "${receivedNumber}"; expected a negative integer.`,
+      )
     }
     if (pendingRequestNumbers.has(request.Employee_Number)) {
       throw new Error(`Pending worker request EmployeeNumber ${request.Employee_Number} is duplicated.`)
@@ -265,7 +276,7 @@ function buildEmployeeRequestsInitData(data: Record<string, unknown>) {
       ...currentWorkerRequests.map((request) => ({
         ...request,
         WorkerRequestStatus: request.Status,
-        FullName: [request.FirstName, request.LastName].filter(Boolean).join(' '),
+        FullName: request.FullName,
         Workprogram: request.WorkProgram,
         Birthdate: '',
         Status: '',
