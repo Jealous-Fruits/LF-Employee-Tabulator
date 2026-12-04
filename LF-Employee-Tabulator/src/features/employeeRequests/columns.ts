@@ -1,0 +1,366 @@
+import type { CellComponent, ColumnDefinition, RowComponent } from 'tabulator-tables'
+import { allowedRequestStatusTransitions, isBookedRequestStatus } from '../../process/requestStatus'
+import type { UserRole } from '../../process/requestStatus'
+import type { EmployeeRow } from '../../types'
+import {
+  AIRLINE_OPTIONS,
+  FLIGHT_DEFINITION_FIELDS,
+  refreshFlightAutocompleteOptions,
+} from './flight'
+
+// Build a text editor with datalist suggestions for known future flight numbers.
+function flightNumberEditor(
+  cell: CellComponent,
+  onRendered: (callback: () => void) => void,
+  success: (value: unknown) => boolean,
+  cancel: (value: unknown) => void,
+  options: Record<string, string>,
+  definitions: Map<string, Record<string, unknown>>,
+): HTMLInputElement {
+  const input = document.createElement('input')
+  const datalist = document.createElement('datalist')
+  const listId = `flight-options-${crypto.randomUUID()}`
+  let completed = false
+
+  refreshFlightAutocompleteOptions(definitions, options)
+  datalist.id = listId
+  for (const [value, label] of Object.entries(options)) {
+    const option = document.createElement('option')
+    option.value = value
+    option.label = label
+    datalist.append(option)
+  }
+  document.body.append(datalist)
+
+  input.type = 'text'
+  input.value = String(cell.getValue() ?? '')
+  input.setAttribute('list', listId)
+  input.style.width = '100%'
+  input.style.height = '100%'
+  input.style.boxSizing = 'border-box'
+
+  const cleanup = () => datalist.remove()
+  const commit = () => {
+    if (completed) return
+    success(input.value)
+    completed = true
+    cleanup()
+  }
+  const cancelEdit = () => {
+    if (completed) return
+    completed = true
+    cleanup()
+    cancel(undefined)
+  }
+
+  input.addEventListener('change', commit)
+  input.addEventListener('blur', commit)
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') commit()
+    if (event.key === 'Escape') cancelEdit()
+  })
+  onRendered(() => input.focus())
+  return input
+}
+
+const EMPTY_REQUEST_STATUS_FILTER = '__empty_request_status__'
+const EMPTY_FARM_FILTER = '__empty_farm__'
+
+function isCellEditable(
+  role: UserRole | null,
+  rowData: EmployeeRow,
+  field: string,
+  columnEditable: boolean,
+): boolean {
+  if (!columnEditable) return false
+  const requestStatus = String(rowData.Request_Status ?? '').trim()
+  const isBooked = isBookedRequestStatus(requestStatus)
+  const isFlightDefinitionField = (FLIGHT_DEFINITION_FIELDS as readonly string[]).includes(field)
+  if (isFlightDefinitionField && !String(rowData.Flight_Number ?? '').trim()) {
+    return false
+  }
+  if (field === 'Request_Status') {
+    return allowedRequestStatusTransitions(role, requestStatus).length > 0
+  }
+  if (role === 'HR' && field === 'Flight_Number') {
+    return isBooked
+  }
+  if (role === 'HR' && isFlightDefinitionField) {
+    return isBooked
+  }
+  if (role !== 'Manager') return false
+  if (requestStatus === 'Arrived') return false
+  if (field === 'Farm') return Boolean(requestStatus)
+  if (field === 'Preferred_Arrival_By') {
+    return Boolean(requestStatus) && !isBooked
+  }
+  return false
+}
+
+// Reflect role-based edit permissions in the grid's editable-cell styling.
+function updateEditableCellStyles(
+  row: RowComponent,
+  role: UserRole | null,
+  saving = false,
+) {
+  const rowData = row.getData() as EmployeeRow
+  for (const cell of row.getCells()) {
+    const columnEditable = cell.getColumn().getDefinition().editable !== false
+    cell.getElement().classList.toggle(
+      'is-editable',
+      !saving && isCellEditable(role, rowData, String(cell.getField()), columnEditable),
+    )
+  }
+}
+
+// Reusable select controls for table filters and editable request fields.
+function headerSelectFilter(options: { label: string; value: string }[]) {
+  return (
+    cell: CellComponent,
+    _onRendered: (callback: () => void) => void,
+    success: (value: unknown) => boolean,
+  ): HTMLSelectElement => {
+    const select = document.createElement('select')
+    const allOption = document.createElement('option')
+    allOption.value = ''
+    allOption.textContent = 'All'
+    select.append(allOption)
+
+    for (const { label, value } of options) {
+      const option = document.createElement('option')
+      option.value = value
+      option.textContent = label
+      select.append(option)
+    }
+
+    select.value = String(cell.getValue() ?? '')
+    select.style.width = '100%'
+    select.addEventListener('change', () => success(select.value))
+    return select
+  }
+}
+
+// Offer the current status and only the transitions permitted for the active role.
+function requestStatusEditor(
+  cell: CellComponent,
+  onRendered: (callback: () => void) => void,
+  success: (value: unknown) => boolean,
+  cancel: (value: unknown) => void,
+  role: UserRole,
+): HTMLSelectElement {
+  const currentStatus = String(cell.getValue() ?? '')
+  const select = document.createElement('select')
+  const values = [
+    currentStatus,
+    ...allowedRequestStatusTransitions(role, currentStatus),
+  ]
+  let completed = false
+
+  for (const value of new Set(values)) {
+    const option = document.createElement('option')
+    option.value = value
+    option.textContent = value || 'Blank'
+    select.append(option)
+  }
+
+  select.value = currentStatus
+  select.style.width = '100%'
+  select.style.height = '100%'
+  select.style.boxSizing = 'border-box'
+
+  const commit = () => {
+    if (completed) return
+    success(select.value)
+    completed = true
+  }
+  const cancelEdit = () => {
+    if (completed) return
+    completed = true
+    cancel(undefined)
+  }
+
+  select.addEventListener('change', commit)
+  select.addEventListener('blur', commit)
+  select.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') commit()
+    if (event.key === 'Escape') cancelEdit()
+  })
+  onRendered(() => select.focus())
+  return select
+}
+
+// Restrict airline edits to the supported choices while preserving legacy values.
+function airlineEditor(
+  cell: CellComponent,
+  onRendered: (callback: () => void) => void,
+  success: (value: unknown) => boolean,
+  cancel: (value: unknown) => void,
+): HTMLSelectElement {
+  const currentAirline = String(cell.getValue() ?? '')
+  const select = document.createElement('select')
+  const placeholder = document.createElement('option')
+  let completed = false
+
+  placeholder.value = ''
+  placeholder.textContent = 'Select an airline'
+  select.append(placeholder)
+
+  if (currentAirline && !AIRLINE_OPTIONS.includes(currentAirline)) {
+    const existingOption = document.createElement('option')
+    existingOption.value = currentAirline
+    existingOption.textContent = `${currentAirline} (existing)`
+    select.append(existingOption)
+  }
+
+  for (const airline of AIRLINE_OPTIONS) {
+    const option = document.createElement('option')
+    option.value = airline
+    option.textContent = airline
+    select.append(option)
+  }
+
+  select.value = currentAirline
+  select.style.width = '100%'
+  select.style.height = '100%'
+  select.style.boxSizing = 'border-box'
+
+  const commit = () => {
+    if (completed) return
+    success(select.value)
+    completed = true
+  }
+  const cancelEdit = () => {
+    if (completed) return
+    completed = true
+    cancel(undefined)
+  }
+
+  select.addEventListener('change', commit)
+  select.addEventListener('blur', commit)
+  select.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') commit()
+    if (event.key === 'Escape') cancelEdit()
+  })
+  onRendered(() => select.focus())
+  return select
+}
+
+// Configure employee-grid columns, editors, filters, and date constraints.
+function requestColumns(
+  worksites: string[],
+  flightOptions: Record<string, string>,
+  role: UserRole,
+  flightDefinitions: Map<string, Record<string, unknown>>,
+  employeeRows: EmployeeRow[],
+): ColumnDefinition[] {
+  const statusValues = [...new Set(
+    employeeRows
+      .map((row) => String(row.Status ?? '').trim())
+      .filter(Boolean),
+  )].sort((left, right) => left.localeCompare(right))
+  const tomorrow = new Date()
+  tomorrow.setDate(tomorrow.getDate() + 1)
+  const minDate = [
+    tomorrow.getFullYear(),
+    String(tomorrow.getMonth() + 1).padStart(2, '0'),
+    String(tomorrow.getDate()).padStart(2, '0'),
+  ].join('-')
+
+  return [
+    { title: 'Employee number', field: 'Employee_Number', minWidth: 112, widthGrow: 1.1, editable: false },
+    { title: 'Full name', field: 'FullName', minWidth: 150, widthGrow: 1.5, editable: false },
+    { title: 'Work Program', field: 'Workprogram', minWidth: 130, widthGrow: 1.1, editable: false },
+    ...(role === 'HR'
+      ? [{ title: 'Birthdate', field: 'Birthdate', minWidth: 115, widthGrow: 0.9, editable: false }]
+      : []),
+    {
+      title: 'Status',
+      field: 'Status',
+      minWidth: 100,
+      widthGrow: 0.9,
+      editable: false,
+      headerFilter: headerSelectFilter(
+        statusValues.map((status) => ({ label: status, value: status })),
+      ),
+      headerFilterFunc: (filterValue, rowValue) =>
+        filterValue === '' || String(rowValue ?? '').trim() === filterValue,
+    },
+    {
+      title: 'Request',
+      field: 'Request_Status',
+      minWidth: 135,
+      widthGrow: 1.1,
+      editor: (cell, onRendered, success, cancel) =>
+        requestStatusEditor(cell, onRendered, success, cancel, role),
+      headerFilter: headerSelectFilter([
+        { label: 'Blank', value: EMPTY_REQUEST_STATUS_FILTER },
+        { label: 'Requested', value: 'Requested' },
+        { label: 'Arrived', value: 'Arrived' },
+        { label: 'Request Return', value: 'Request Return' },
+        { label: 'Flight Booked', value: 'Flight Booked' },
+        { label: 'Flight Missed', value: 'Flight Missed' },
+        { label: 'Return Flight Booked', value: 'Return Flight Booked' },
+      ]),
+      headerFilterFunc: (filterValue, rowValue) =>
+        filterValue === EMPTY_REQUEST_STATUS_FILTER
+          ? !String(rowValue ?? '').trim()
+          : String(rowValue ?? '').trim() === filterValue,
+    },
+    {
+      title: 'Farm',
+      field: 'Farm',
+      minWidth: 130,
+      widthGrow: 1.1,
+      editor: 'list',
+      editorParams: { values: ['', ...worksites] },
+      headerFilter: headerSelectFilter([
+        { label: 'Blank', value: EMPTY_FARM_FILTER },
+        ...worksites.map((worksite) => ({ label: worksite, value: worksite })),
+      ]),
+      headerFilterFunc: (filterValue, rowValue) =>
+        filterValue === EMPTY_FARM_FILTER
+          ? !String(rowValue ?? '').trim()
+          : String(rowValue ?? '').trim() === filterValue,
+    },
+    {
+      title: 'Req. Arrival/Departure',
+      field: 'Preferred_Arrival_By',
+      minWidth: 155,
+      widthGrow: 1.2,
+      editor: 'date',
+      editorParams: { min: minDate },
+      headerFilter: 'date',
+      headerFilterPlaceholder: 'Filter by date',
+    },
+    {
+      title: 'Flight number',
+      field: 'Flight_Number',
+      minWidth: 120,
+      widthGrow: 1.1,
+      editor: (cell, onRendered, success, cancel) =>
+        flightNumberEditor(cell, onRendered, success, cancel, flightOptions, flightDefinitions),
+    },
+    {
+      title: 'Airline',
+      field: 'Flight_Carrier',
+      minWidth: 120,
+      widthGrow: 1.3,
+      editor: airlineEditor,
+    },
+    { title: 'Origin', field: 'Flight_Origin', minWidth: 90, widthGrow: 0.8, visible: false },
+    { title: 'Destination', field: 'Flight_Destination', minWidth: 110, widthGrow: 1.0 },
+    {
+      title: 'Flight date',
+      field: 'Flight_Date',
+      minWidth: 120,
+      widthGrow: 1.0,
+      editor: 'date',
+      headerFilter: 'date',
+      headerFilterPlaceholder: 'Filter by date',
+    },
+    { title: 'Flight time', field: 'Flight_Time', minWidth: 82, widthGrow: 0.8, editor: 'time' },
+  ]
+}
+
+// Own the form connection, grid lifecycle, pending changes, and request workflows.
+export { isCellEditable, updateEditableCellStyles, requestColumns }

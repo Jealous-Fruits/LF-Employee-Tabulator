@@ -19,7 +19,7 @@ Laserfiche form
 
 - **Host page:** React 19, TypeScript, Vite, Tabulator 6.5.
 - **Entry points:** `LF-Employee-Tabulator/src/main.tsx` mounts `App.tsx`.
-- **Primary implementation:** `LF-Employee-Tabulator/src/App.tsx` contains initialization, normalization, role rules, tab state, grid behavior, and save orchestration.
+- **Application composition:** `LF-Employee-Tabulator/src/App.tsx` coordinates shared state, the Laserfiche message lifecycle, and cross-feature save/submission behavior. Feature UI and domain helpers are kept in `src/features/`.
 - **Laserfiche bridge:** repository-root `form.js` reads/writes form fields and tables, validates save components, coordinates retries, updates the submission summary, and gates form submission.
 - **Deployment:** GitHub Pages via `.github/workflows/pages.yml`; Vite uses `/LF-Employee-Tabulator/` as the production base and `/` locally.
 - **Trust boundary:** page assets are public, but runtime employee data is exchanged only through the authorized iframe session. Messages are pinned to `https://sandbox-forms.laserfiche.ca` and `https://jealous-fruits.github.io/LF-Employee-Tabulator/`.
@@ -39,7 +39,14 @@ Laserfiche form
 
 Main repository surfaces:
 
-- `LF-Employee-Tabulator/src/App.tsx`: page UI and integration logic
+- `LF-Employee-Tabulator/src/App.tsx`: application shell and cross-feature/Laserfiche orchestration
+- `LF-Employee-Tabulator/src/types.ts`: shared row, message, tab, and feature types
+- `LF-Employee-Tabulator/src/config/tabs.ts`: role-aware tab definitions
+- `LF-Employee-Tabulator/src/features/employeeRequests/`: employee row mapping/snapshots, flight helpers, Tabulator columns/editors, and employee grid panel
+- `LF-Employee-Tabulator/src/features/additionalWorkers/`: additional-worker payload/options and request panel
+- `LF-Employee-Tabulator/src/features/flightEntry/`: local CSV parsing, CSV state hook, and preview panel
+- `LF-Employee-Tabulator/src/features/accommodations/`: accommodation data helpers and overview/management/placeholder panels
+- `LF-Employee-Tabulator/src/lib/`: shared date/time conversion and save operation ID helpers
 - `LF-Employee-Tabulator/src/process/requestStatus.ts`: role-based request status transitions and booked-status classification
 - `LF-Employee-Tabulator/src/process/request-status-matrix.md`: human-readable current transition matrix
 - `LF-Employee-Tabulator/src/App.css`: application/grid styling
@@ -94,7 +101,7 @@ Only the Laserfiche form persists data. The page does not use browser storage or
 
 ## Known technical debt
 
-- `App.tsx` is monolithic: state, business rules, Tabulator configuration, message handling, and UI all live in one large component.
+- `App.tsx` remains the central coordinator: message-handshake/save state, grid lifecycle, and some feature actions are still owned by the root component. Keep feature-specific display and pure transformations in their feature modules; extract additional hooks as state ownership becomes clearer.
 - No automated test suite or test runner is present. Changes are primarily covered by manual/build verification.
 - Worker Accommodation and Reservations are placeholders.
 - Accommodation Management changes are intentionally not persisted; the page can queue and transmit them, but `form.js` discards them.
@@ -113,7 +120,7 @@ Only the Laserfiche form persists data. The page does not use browser storage or
 - Implement persistent Accommodation Management writes.
 - Implement Worker Accommodation and batch/individual assignment workflows.
 - Implement Reservation review and accommodation/room updates.
-- Create dedicated data types, modules, or services instead of keeping normalization/rules in `App.tsx`.
+- Continue extracting cohesive stateful workflows from `App.tsx` into feature hooks, especially the Laserfiche bridge and employee-grid lifecycle, without splitting `form.js`.
 - Add unit/component tests for role transitions, flight propagation, payload shape, retry behavior, and submission guards.
 - Add integration tests using a mock Laserfiche message bridge.
 - Remove legacy aliases after both iframe deployments are consistently upgraded.
