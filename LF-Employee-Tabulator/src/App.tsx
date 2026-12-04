@@ -2,6 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { TabulatorFull as Tabulator } from 'tabulator-tables'
 import type { CellComponent, ColumnDefinition, RowComponent } from 'tabulator-tables'
+import {
+  allowedRequestStatusTransitions,
+  isBookedRequestStatus,
+} from './process/requestStatus'
+import type { UserRole } from './process/requestStatus'
 import 'tabulator-tables/dist/css/tabulator.min.css'
 import './App.css'
 
@@ -10,7 +15,6 @@ type EmployeeRow = Record<string, unknown> & {
   __lfRowId: string
 }
 
-type UserRole = 'HR' | 'Manager'
 type SaveComponentKey =
   | 'employeeRequests'
   | 'additionalWorkers'
@@ -727,28 +731,8 @@ function flightNumberEditor(
   return input
 }
 
-// Centralize role-based status transitions and determine which cells each role may edit.
-const REQUEST_STATUS_TRANSITIONS: Record<UserRole, Record<string, string[]>> = {
-  Manager: {
-    '': ['Requested'],
-    Requested: [''],
-    Arrived: ['Request Return'],
-    'Request Return': ['Arrived'],
-  },
-  HR: {
-    Requested: ['Flight Booked'],
-    'Flight Booked': ['Requested', 'Arrived', 'Flight Missed', 'Request Return'],
-    'Flight Missed': ['Flight Booked'],
-    'Request Return': ['Flight Booked'],
-  },
-}
-const BOOKED_REQUEST_STATUSES = new Set(['Flight Booked', 'Return Flight Booked'])
 const EMPTY_REQUEST_STATUS_FILTER = '__empty_request_status__'
 const EMPTY_FARM_FILTER = '__empty_farm__'
-
-function allowedRequestStatusTransitions(role: UserRole | null, status: string): string[] {
-  return role ? REQUEST_STATUS_TRANSITIONS[role][status] ?? [] : []
-}
 
 function isCellEditable(
   role: UserRole | null,
@@ -758,7 +742,7 @@ function isCellEditable(
 ): boolean {
   if (!columnEditable) return false
   const requestStatus = String(rowData.Request_Status ?? '').trim()
-  const isBooked = BOOKED_REQUEST_STATUSES.has(requestStatus)
+  const isBooked = isBookedRequestStatus(requestStatus)
   const isFlightDefinitionField = (FLIGHT_DEFINITION_FIELDS as readonly string[]).includes(field)
   if (isFlightDefinitionField && !String(rowData.Flight_Number ?? '').trim()) {
     return false
@@ -1546,7 +1530,7 @@ function App() {
       const flightIsBlank = FLIGHT_FIELDS.every(
         (field) => row[field] == null || row[field] === '',
       )
-      const isBooked = BOOKED_REQUEST_STATUSES.has(String(row.Request_Status ?? ''))
+      const isBooked = isBookedRequestStatus(String(row.Request_Status ?? ''))
       return !row.Employee_Number ||
         (isBooked && !row.Flight_Number) ||
         (flightChanged && !flightIsBlank &&

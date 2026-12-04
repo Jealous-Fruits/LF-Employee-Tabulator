@@ -42,18 +42,7 @@ The Accommodation Overview displays records from table `134`, including Unit ID 
 
 Access Administration remains in Laserfiche. Group Move is not a separate tab; batch assignment changes are planned under Worker Accommodation. Data connections and required fields for the remaining accommodation tabs will be implemented in a later phase.
 
-Only `HR` and `Manager` are recognized roles. An absent or unknown role leaves the grid read-only and displays an error. Available transitions are:
-
-| Role | Current status | Allowed next statuses |
-| --- | --- | --- |
-| Manager | Blank | Requested |
-| Manager | Requested | Blank |
-| Manager | Arrived | Request Return |
-| Manager | Request Return | Arrived |
-| HR | Requested | Flight Booked |
-| HR | Flight Booked | Requested, Arrived, Flight Missed, Request Return |
-| HR | Flight Missed | Flight Booked |
-| HR | Request Return | Flight Booked |
+Only `HR` and `Manager` are recognized roles. An absent or unknown role leaves the grid read-only and displays an error. The current Request status transition matrix is documented in [`src/process/request-status-matrix.md`](src/process/request-status-matrix.md) and implemented in `src/process/requestStatus.ts`.
 
 Farm and requested date are editable for eligible Manager statuses other than Blank, `Arrived`, and booked statuses. Flight fields are editable for HR only in booked statuses; carrier, route, date, and time remain locked until a flight number is entered. The legacy `Return Flight Booked` status remains available for existing records, but is not offered as a transition. Preferred arrival/departure dates are constrained to tomorrow or later.
 
