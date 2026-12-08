@@ -34,7 +34,7 @@ Laserfiche form
 | Flight Entry | HR-only local CSV parser/demo; data is not uploaded or saved |
 | Accommodation Overview | Browse accommodations and maintain email roll-call selections |
 | Accommodation Management | HR-only local create/edit drafts; currently acknowledged as a save component but intentionally discarded by `form.js` |
-| Worker Accommodation / Reservations | Role-gated placeholders; no write implementation |
+| Worker Accommodation | Role-gated placeholder; no write implementation |
 | Tabulator integration | Virtualized filtering, editing, row tracking, flight-wide updates, and status/farm/flight editors |
 | Form bridge | Read fields/tables, package init data, write output rows, synchronize roll call, maintain retry state and submission controls |
 
@@ -84,6 +84,7 @@ Only the Laserfiche form persists data. The page does not use browser storage or
 
 2. **Role-based employee edit**
    - Manager and HR transitions are centralized in `src/process/requestStatus.ts`; the current matrix is in `src/process/request-status-matrix.md`.
+   - The employee-request grid uses role-specific columns over shared rows: Managers see hiring/request fields without Birthdate or flight columns; HR sees Birthdate and flight fields alongside the shared request fields.
    - Managers edit eligible farm/preferred-date fields.
    - HR edits flight fields only for appropriate booked states.
    - Flight edits sharing a flight number can update matching displayed rows.
@@ -112,7 +113,7 @@ Only the Laserfiche form persists data. The page does not use browser storage or
 
 - `App.tsx` remains the central coordinator: message-handshake/save state, grid lifecycle, and some feature actions are still owned by the root component. Keep feature-specific display and pure transformations in their feature modules; extract additional hooks as state ownership becomes clearer.
 - No automated test suite or test runner is present. Changes are primarily covered by manual/build verification.
-- Worker Accommodation and Reservations are placeholders.
+- Worker Accommodation is a placeholder.
 - Accommodation Management changes are intentionally not persisted; the page can queue and transmit them, but `form.js` discards them.
 - The additional-worker table has no stable request ID; saved-row removal relies on an in-memory mapping from the negative temporary employee number to its table row index.
 - Pending requests sourced from table `160` have a negative identifier for page-side identity. Table `151` now persists a separate `TempEmployeeNumber`, but saved-row removal and update behavior still rely on in-memory row indices; writes remain append-only.

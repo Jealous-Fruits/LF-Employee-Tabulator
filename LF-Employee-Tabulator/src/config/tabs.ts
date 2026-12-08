@@ -43,14 +43,6 @@ const TAB_DEFINITIONS: readonly TabDefinition[] = [
     category: 'accommodation',
   },
   {
-    id: 'reservations',
-    label: 'Reservations',
-    panelId: 'reservations-panel',
-    description: 'Review worker reservations and prepare accommodation or room updates.',
-    roles: ['HR'],
-    category: 'accommodation',
-  },
-  {
     id: 'accommodation-management',
     label: 'Accommodation Management',
     panelId: 'accommodation-management-panel',

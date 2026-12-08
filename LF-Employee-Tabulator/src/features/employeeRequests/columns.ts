@@ -265,6 +265,37 @@ function requestColumns(
     String(tomorrow.getMonth() + 1).padStart(2, '0'),
     String(tomorrow.getDate()).padStart(2, '0'),
   ].join('-')
+  const flightColumns: ColumnDefinition[] = role === 'HR'
+    ? [
+      {
+        title: 'Flight number',
+        field: 'Flight_Number',
+        minWidth: 120,
+        widthGrow: 1.1,
+        editor: (cell, onRendered, success, cancel) =>
+          flightNumberEditor(cell, onRendered, success, cancel, flightOptions, flightDefinitions),
+      },
+      {
+        title: 'Airline',
+        field: 'Flight_Carrier',
+        minWidth: 120,
+        widthGrow: 1.3,
+        editor: airlineEditor,
+      },
+      { title: 'Origin', field: 'Flight_Origin', minWidth: 90, widthGrow: 0.8, visible: false },
+      { title: 'Destination', field: 'Flight_Destination', minWidth: 110, widthGrow: 1.0 },
+      {
+        title: 'Flight date',
+        field: 'Flight_Date',
+        minWidth: 120,
+        widthGrow: 1.0,
+        editor: 'date',
+        headerFilter: 'date',
+        headerFilterPlaceholder: 'Filter by date',
+      },
+      { title: 'Flight time', field: 'Flight_Time', minWidth: 82, widthGrow: 0.8, editor: 'time' },
+    ]
+    : []
 
   return [
     { title: 'Employee number', field: 'Employee_Number', minWidth: 112, widthGrow: 1.1, editable: false },
@@ -332,33 +363,7 @@ function requestColumns(
       headerFilter: 'date',
       headerFilterPlaceholder: 'Filter by date',
     },
-    {
-      title: 'Flight number',
-      field: 'Flight_Number',
-      minWidth: 120,
-      widthGrow: 1.1,
-      editor: (cell, onRendered, success, cancel) =>
-        flightNumberEditor(cell, onRendered, success, cancel, flightOptions, flightDefinitions),
-    },
-    {
-      title: 'Airline',
-      field: 'Flight_Carrier',
-      minWidth: 120,
-      widthGrow: 1.3,
-      editor: airlineEditor,
-    },
-    { title: 'Origin', field: 'Flight_Origin', minWidth: 90, widthGrow: 0.8, visible: false },
-    { title: 'Destination', field: 'Flight_Destination', minWidth: 110, widthGrow: 1.0 },
-    {
-      title: 'Flight date',
-      field: 'Flight_Date',
-      minWidth: 120,
-      widthGrow: 1.0,
-      editor: 'date',
-      headerFilter: 'date',
-      headerFilterPlaceholder: 'Filter by date',
-    },
-    { title: 'Flight time', field: 'Flight_Time', minWidth: 82, widthGrow: 0.8, editor: 'time' },
+    ...flightColumns,
   ]
 }
 

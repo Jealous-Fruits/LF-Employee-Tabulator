@@ -1,11 +1,11 @@
 .workspace {
-  width: min(100%, 1800px);
+  width: min(100%, 1920px);
   height: 100vh;
   min-height: 0;
   display: flex;
   flex-direction: column;
   margin: 0 auto;
-  padding: 0 clamp(18px, 2vw, 36px) 8px;
+  padding: 0 clamp(9px, 1vw, 18px) 8px;
   box-sizing: border-box;
   overflow: hidden;
   color: var(--ink);
@@ -150,7 +150,6 @@
 #flight-entry-panel,
 #accommodation-overview-panel,
 #worker-accommodation-panel,
-#reservations-panel,
 #accommodation-management-panel {
   height: 100%;
   min-height: 0;

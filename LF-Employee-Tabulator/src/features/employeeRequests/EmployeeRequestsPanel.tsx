@@ -1,4 +1,5 @@
 import type { RefObject } from 'react'
+import type { UserRole } from '../../process/requestStatus'
 
 type Props = {
   tableElement: RefObject<HTMLDivElement | null>
@@ -6,15 +7,21 @@ type Props = {
   message: string
   rowCount: number
   changeCount: number
+  role: UserRole | null
 }
 
 export function EmployeeRequestsPanel(props: Props) {
-  const { tableElement, ready, message, rowCount, changeCount } = props
+  const { tableElement, ready, message, rowCount, changeCount, role } = props
+  const title = role === 'Manager'
+    ? 'Manager hiring requests'
+    : role === 'HR'
+      ? 'HR flight and request management'
+      : 'Employee requests'
   return (
           <div id="employee-requests-panel" role="tabpanel" aria-labelledby="employee-requests-tab">
             {/* Employee table, loading state, and employee-change count. */}
         <div className="table-toolbar">
-          <div className="table-title"><span className="section-index">01</span><h2>Employee hiring and flight requests</h2><span className="count-chip">{rowCount.toLocaleString()}</span></div>
+          <div className="table-title"><span className="section-index">01</span><h2>{title}</h2><span className="count-chip">{rowCount.toLocaleString()}</span></div>
         </div>
         {!ready ? (
           <div className="empty-state">

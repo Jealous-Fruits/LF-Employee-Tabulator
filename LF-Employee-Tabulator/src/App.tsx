@@ -970,6 +970,7 @@ function App() {
             message={message}
             rowCount={rowCount}
             changeCount={changeCount}
+            role={userRole}
           />
         ) : activeTab === 'additional-workers' ? (
           <AdditionalWorkersPanel

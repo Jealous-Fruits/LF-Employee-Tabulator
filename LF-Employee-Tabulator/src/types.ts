@@ -69,7 +69,6 @@ export type PageTab =
   | 'flight-entry'
   | 'accommodation-overview'
   | 'worker-accommodation'
-  | 'reservations'
   | 'accommodation-management'
 
 export type TabDefinition = {
