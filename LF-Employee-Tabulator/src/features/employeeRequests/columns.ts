@@ -265,50 +265,75 @@ function requestColumns(
     String(tomorrow.getMonth() + 1).padStart(2, '0'),
     String(tomorrow.getDate()).padStart(2, '0'),
   ].join('-')
+  const hrRequestColumns: ColumnDefinition[] = role === 'HR'
+    ? [
+      {
+        title: 'Requester',
+        field: 'Requester',
+        minWidth: 140,
+        widthGrow: 1.4,
+        editable: false,
+      },
+      {
+        title: 'Referrer',
+        field: 'Referrer',
+        minWidth: 130,
+        widthGrow: 1.2,
+        editable: false,
+      },
+      {
+        title: 'Rate',
+        field: 'Rate',
+        minWidth: 78,
+        widthGrow: 0.7,
+        editable: false,
+      },
+    ]
+    : []
   const flightColumns: ColumnDefinition[] = role === 'HR'
     ? [
       {
         title: 'Flight number',
         field: 'Flight_Number',
-        minWidth: 120,
-        widthGrow: 1.1,
+        minWidth: 95,
+        widthGrow: 0.8,
         editor: (cell, onRendered, success, cancel) =>
           flightNumberEditor(cell, onRendered, success, cancel, flightOptions, flightDefinitions),
       },
       {
         title: 'Airline',
         field: 'Flight_Carrier',
-        minWidth: 120,
-        widthGrow: 1.3,
+        minWidth: 115,
+        widthGrow: 1,
         editor: airlineEditor,
       },
       { title: 'Origin', field: 'Flight_Origin', minWidth: 90, widthGrow: 0.8, visible: false },
-      { title: 'Destination', field: 'Flight_Destination', minWidth: 110, widthGrow: 1.0 },
+      { title: 'Destination', field: 'Flight_Destination', minWidth: 140, widthGrow: 1.3 },
       {
         title: 'Flight date',
         field: 'Flight_Date',
-        minWidth: 120,
-        widthGrow: 1.0,
+        minWidth: 95,
+        widthGrow: 0.8,
         editor: 'date',
         headerFilter: 'date',
         headerFilterPlaceholder: 'Filter by date',
       },
-      { title: 'Flight time', field: 'Flight_Time', minWidth: 82, widthGrow: 0.8, editor: 'time' },
+      { title: 'Flight time', field: 'Flight_Time', minWidth: 70, widthGrow: 0.6, editor: 'time' },
     ]
     : []
 
   return [
-    { title: 'Employee number', field: 'Employee_Number', minWidth: 112, widthGrow: 1.1, editable: false },
-    { title: 'Full name', field: 'FullName', minWidth: 150, widthGrow: 1.5, editable: false },
-    { title: 'Work Program', field: 'Workprogram', minWidth: 130, widthGrow: 1.1, editable: false },
+    { title: 'Employee number', field: 'Employee_Number', minWidth: 90, widthGrow: 0.7, editable: false },
+    { title: 'Full name', field: 'FullName', minWidth: 180, widthGrow: 1.6, editable: false },
+    { title: 'Work Program', field: 'Workprogram', minWidth: 125, widthGrow: 1.1, editable: false },
     ...(role === 'HR'
-      ? [{ title: 'Birthdate', field: 'Birthdate', minWidth: 115, widthGrow: 0.9, editable: false }]
+      ? [{ title: 'Birthdate', field: 'Birthdate', minWidth: 100, widthGrow: 0.8, editable: false }]
       : []),
     {
       title: 'Status',
       field: 'Status',
-      minWidth: 100,
-      widthGrow: 0.9,
+      minWidth: 90,
+      widthGrow: 0.8,
       editable: false,
       headerFilter: headerSelectFilter(
         statusValues.map((status) => ({ label: status, value: status })),
@@ -319,8 +344,8 @@ function requestColumns(
     {
       title: 'Request',
       field: 'Request_Status',
-      minWidth: 135,
-      widthGrow: 1.1,
+      minWidth: 110,
+      widthGrow: 0.9,
       editor: (cell, onRendered, success, cancel) =>
         requestStatusEditor(cell, onRendered, success, cancel, role),
       headerFilter: headerSelectFilter([
@@ -337,11 +362,12 @@ function requestColumns(
           ? !String(rowValue ?? '').trim()
           : String(rowValue ?? '').trim() === filterValue,
     },
+    ...hrRequestColumns,
     {
       title: 'Worksite',
       field: 'Farm',
-      minWidth: 130,
-      widthGrow: 1.1,
+      minWidth: 110,
+      widthGrow: 1,
       editor: 'list',
       editorParams: { values: ['', ...worksites] },
       headerFilter: headerSelectFilter([
@@ -354,10 +380,10 @@ function requestColumns(
           : String(rowValue ?? '').trim() === filterValue,
     },
     {
-      title: 'Req. Arrival/Departure',
+      title: 'Requested date',
       field: 'Preferred_Arrival_By',
-      minWidth: 155,
-      widthGrow: 1.2,
+      minWidth: 95,
+      widthGrow: 0.8,
       editor: 'date',
       editorParams: { min: minDate },
       headerFilter: 'date',

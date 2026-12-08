@@ -194,6 +194,7 @@ function buildEmployeeRequestsInitData(data: Record<string, unknown>) {
       return {
         Employee_Number: String(request.Employee_Number ?? '').trim(),
         Worksite: String(request.Worksite ?? ''),
+        Requester: String(request.Requester ?? ''),
         Role: String(request.Role ?? ''),
         WorkProgram: String(request.WorkProgram ?? ''),
         Rate: String(request.Rate ?? ''),

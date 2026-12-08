@@ -18,7 +18,7 @@ export function EmployeeRequestsPanel(props: Props) {
       ? 'HR flight and request management'
       : 'Employee requests'
   return (
-          <div id="employee-requests-panel" role="tabpanel" aria-labelledby="employee-requests-tab">
+          <div id="employee-requests-panel" className={role === 'HR' ? 'is-hr' : undefined} role="tabpanel" aria-labelledby="employee-requests-tab">
             {/* Employee table, loading state, and employee-change count. */}
         <div className="table-toolbar">
           <div className="table-title"><span className="section-index">01</span><h2>{title}</h2><span className="count-chip">{rowCount.toLocaleString()}</span></div>

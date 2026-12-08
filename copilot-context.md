@@ -64,7 +64,7 @@ Runtime data is message payload data, not a browser database or persisted applic
 - **Employee row:** employee number, full name, work program, optional HR birthdate, current status, request status, farm, preferred arrival/departure, and active flight fields.
 - **Flight row:** employee number plus flight number, carrier, origin, destination, combined LF DateTime, and request/farm/arrival values.
 - **Temporary worker:** session-local row ID and negative employee number; Worksite, Role, Work Program, Rate, optional paired First Name/Last Name, Referrer, optional phone/email, and saved state.
-- **Current worker request:** row read from the pending requests table at root `160` (ready trigger `170`, Status field `175`), keyed by its unique negative `EmployeeNumber`. The bridge derives `FullName` in `LastName, FirstName` format and includes it in the initialization package to match main employee rows. Its Status is displayed in Additional Workers; the row is also appended to the Employee Requests grid with unknown employee-only fields blank.
+- **Current worker request:** row read from the pending requests table at root `160` (ready trigger `170`, Status field `175`, Requester field `177`), keyed by its unique negative `EmployeeNumber`. The bridge derives `FullName` in `LastName, FirstName` format and includes it in the initialization package to match main employee rows. HR's Employee Requests view displays Requester, Referrer, and Rate for these rows; other employee rows leave those values blank.
 - **Additional-worker output:** table root `151`; Worksite `152`, Role `153`, Rate `154`, First Name `155`, Referrer `156`, Phone Number `157`, Email `158`, Work Program `159`, Last Name `163`, Status `174`, and TempEmployeeNumber `176`. New requests are initialized as `Pending`; existing request Status values are preserved when saved. Each appended row receives a `T{integer}` identifier, allocated uniquely against existing table values.
 - **Accommodation record:** unit ID, property/accommodation name, type, address, status, ownership, rental dates, units, rooms, and approved capacity.
 - **Save bundle:** schema v3 `employee-request:save` with `operationId` and component requests for employee requests, additional workers, roll-call accommodations, and optional accommodation-management changes. The bridge accepts v2 for legacy compatibility, but requires current additional-worker fields and validation.
@@ -84,7 +84,7 @@ Only the Laserfiche form persists data. The page does not use browser storage or
 
 2. **Role-based employee edit**
    - Manager and HR transitions are centralized in `src/process/requestStatus.ts`; the current matrix is in `src/process/request-status-matrix.md`.
-   - The employee-request grid uses role-specific columns over shared rows: Managers see hiring/request fields without Birthdate or flight columns; HR sees Birthdate and flight fields alongside the shared request fields.
+   - The employee-request grid uses role-specific columns over shared rows: Managers see hiring/request fields without Birthdate or flight columns; HR also sees Requester, Referrer, Rate, Birthdate, and flight fields. HR column headers wrap and the widths prioritize long names/destinations over compact numeric/date values.
    - Managers edit eligible farm/preferred-date fields.
    - HR edits flight fields only for appropriate booked states.
    - Flight edits sharing a flight number can update matching displayed rows.

@@ -751,6 +751,14 @@
   background: transparent;
 }
 
+#employee-requests-panel.is-hr .tabulator .tabulator-header .tabulator-col {
+  min-height: 72px;
+}
+
+#employee-requests-panel.is-hr .tabulator .tabulator-header .tabulator-col-title-holder {
+  min-height: 35px;
+}
+
 .tabulator .tabulator-header .tabulator-col .tabulator-col-content {
   padding: 7px 6px;
 }

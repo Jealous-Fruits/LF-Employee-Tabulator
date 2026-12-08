@@ -93,6 +93,7 @@ const FORM_TABLE_SCHEMAS = {
     name: 'pending worker request table',
     columns: [
       { field: 'Employee_Number', labels: ['EmployeeNumber'] },
+      { field: 'Requester' },
       { field: 'Worksite' },
       { field: 'Role' },
       { field: 'WorkProgram' },

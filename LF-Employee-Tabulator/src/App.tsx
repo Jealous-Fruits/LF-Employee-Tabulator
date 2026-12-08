@@ -463,6 +463,7 @@ function App() {
 
     const editableColumns = columns.map((column) => ({
       ...column,
+      headerWordWrap: true,
       editor: column.editor ?? 'input',
       editable: (cell: { getRow: () => RowComponent; getField: () => string }) => {
         if (savingRef.current) return false
