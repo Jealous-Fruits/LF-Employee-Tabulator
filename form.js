@@ -40,8 +40,6 @@ const FIELD_IDS = Object.freeze({
       origin: 114,
       destination: 115,
       flightDateTime: 116,
-      newHireName: 120,
-      workprogram: 132,
       rate: 182,
     },
   },
@@ -901,6 +899,7 @@ function normalizeSaveRequest(
   schemaVersion,
   pendingWorkerRequestsByEmployee,
   returningEmployeeRatesByEmployee,
+  role,
 ) {
   if (component === "approvals") {
     const employeeNumber = String(request.Employee_Number ?? "").trim();
@@ -948,6 +947,17 @@ function normalizeSaveRequest(
       requestWithSource,
       index,
       schemaVersion,
+    );
+  }
+  if (
+    component === "employeeRequests" &&
+    (role === "Manager" || role === "SeniorManager") &&
+    Number(request.Employee_Number) >= 0 &&
+    String(request.Request_Status ?? "").trim() === "Requested" &&
+    !String(request.Rate ?? "").trim()
+  ) {
+    throw new Error(
+      `Returning-employee request ${String(request.Employee_Number)} requires a Rate.`,
     );
   }
   if (
@@ -1226,6 +1236,7 @@ function normalizeSaveComponents(message) {
             schemaVersion,
             pendingWorkerRequestsByEmployee,
             returningEmployeeRatesByEmployee,
+            role,
           );
         }),
       };
@@ -1252,6 +1263,9 @@ function normalizeSaveComponents(message) {
           request,
           changes[component].requests.length,
           schemaVersion,
+          undefined,
+          undefined,
+          role,
         ),
       );
     }
@@ -1280,7 +1294,11 @@ function getSaveOperation(operationId, changes) {
   return operation;
 }
 
-async function appendEmployeeRequestsToOutputTable(requests, flightOnly = false) {
+async function appendEmployeeRequestsToOutputTable(
+  requests,
+  flightOnly = false,
+  skipNewHireFieldsForReturningEmployees = false,
+) {
   if (requests.length === 0) return 0;
 
   const firstIndex = readOutputEmployeeNumbers().length;
@@ -1336,9 +1354,6 @@ async function appendEmployeeRequestsToOutputTable(requests, flightOnly = false)
       continue;
     }
 
-    const newHireName = Number(request.Employee_Number) < 0
-      ? String(request.FullName ?? "")
-      : "";
     fieldWrites.push(
       setOutputFieldValue(
         "employeeNumber",
@@ -1395,24 +1410,31 @@ async function appendEmployeeRequestsToOutputTable(requests, flightOnly = false)
         requestDateTime(request.Flight_DateTime),
       ),
       setOutputFieldValue(
-        "newHireName",
-        FIELD_IDS.output.columns.newHireName,
-        index,
-        newHireName,
-      ),
-      setOutputFieldValue(
-        "workprogram",
-        FIELD_IDS.output.columns.workprogram,
-        index,
-        String(request.Workprogram ?? ""),
-      ),
-      setOutputFieldValue(
         "rate",
         FIELD_IDS.output.columns.rate,
         index,
         String(request.Rate ?? ""),
       ),
     );
+    if (!skipNewHireFieldsForReturningEmployees ||
+      Number(request.Employee_Number) < 0) {
+      fieldWrites.push(
+        setOutputFieldValue(
+          "newHireName",
+          FIELD_IDS.output.columns.newHireName,
+          index,
+          Number(request.Employee_Number) < 0
+            ? String(request.FullName ?? "")
+            : "",
+        ),
+        setOutputFieldValue(
+          "workprogram",
+          FIELD_IDS.output.columns.workprogram,
+          index,
+          String(request.Workprogram ?? ""),
+        ),
+      );
+    }
   }
 
   const writeResults = await Promise.allSettled(fieldWrites);
@@ -1787,7 +1809,7 @@ async function writeApprovalDecisionsToOutputTable(requests) {
   return requests.length;
 }
 
-async function writeSaveComponents(changes, operation) {
+async function writeSaveComponents(changes, operation, role) {
   const componentResults = {};
   const discardedComponents = [];
   for (const [component, data] of Object.entries(changes)) {
@@ -1837,7 +1859,11 @@ async function writeSaveComponents(changes, operation) {
       if (!operation.completedComponents.has(employeeRowsKey)) {
         operation.completedComponents.set(
           employeeRowsKey,
-          await appendEmployeeRequestsToOutputTable(employeeRequests),
+          await appendEmployeeRequestsToOutputTable(
+            employeeRequests,
+            false,
+            role === "Manager" || role === "SeniorManager",
+          ),
         );
       }
       if (!operation.completedComponents.has(pendingFlightRowsKey)) {
@@ -2160,6 +2186,7 @@ window.addEventListener("message", async (event) => {
       const { components, discardedComponents } = await writeSaveComponents(
         normalizedSave.changes,
         saveOperation,
+        normalizedSave.role,
       );
       submissionBlocked = false;
       saveOperation.result = {
@@ -2197,6 +2224,7 @@ window.addEventListener("message", async (event) => {
     const { components: componentResults, discardedComponents } = await writeSaveComponents(
       normalizedSave.changes,
       saveOperation,
+      normalizedSave.role,
     );
     await updateActionedSectionsAfterSave(
       normalizedSave.role,

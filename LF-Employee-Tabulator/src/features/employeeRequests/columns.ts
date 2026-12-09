@@ -81,6 +81,10 @@ function isCellEditable(
   if (field === 'Request_Status' && rowData.Do_Not_Hire === true) return false
   const requestStatus = String(rowData.Request_Status ?? '').trim()
   const isAdditionalWorkerRequest = Number(rowData.Employee_Number) < 0
+  const isManagerReturningRequest = isManagerRole(role) &&
+    !isAdditionalWorkerRequest &&
+    requestStatus === 'Requested' &&
+    field === 'Rate'
   const canStartReturningEmployeeRequest =
     isManagerRole(role) &&
     field === 'Request_Status' &&
@@ -94,6 +98,7 @@ function isCellEditable(
   ) {
     return false
   }
+  if (isManagerReturningRequest) return true
   const isBooked = isBookedRequestStatus(requestStatus)
   const isFlightDefinitionField = (FLIGHT_DEFINITION_FIELDS as readonly string[]).includes(field)
   if (isFlightDefinitionField && !String(rowData.Flight_Number ?? '').trim()) {
@@ -343,7 +348,6 @@ function requestColumns(
         field: 'Rate',
         minWidth: 78,
         widthGrow: 0.7,
-        editable: false,
       },
     ]
     : []

@@ -658,6 +658,22 @@ function App() {
       return
     }
 
+    const missingRehireRates = changedRows.filter((row) =>
+      isManagerRole(role.current) &&
+      Number(row.Employee_Number) >= 0 &&
+      String(row.Request_Status ?? '').trim() === 'Requested' &&
+      String(row.Requester ?? '').trim() === userName.current.trim() &&
+      !String(row.Rate ?? '').trim(),
+    )
+    if (missingRehireRates.length) {
+      setSaveNotice(
+        `Enter a Rate before saving returning-employee requests: ${missingRehireRates
+          .map((row) => String(row.Employee_Number))
+          .join(', ')}.`,
+      )
+      return
+    }
+
     const unsavedWorkers = temporaryWorkers.filter((worker) => !worker.Saved)
     const invalidWorkers = unsavedWorkers
       .map((worker) => ({
