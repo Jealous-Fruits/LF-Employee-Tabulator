@@ -1,5 +1,6 @@
 import type {
   EmployeeRow,
+  ApprovalDecision,
   CurrentWorkerRequest,
   PendingAccommodationChange,
   RequestRow,
@@ -196,9 +197,28 @@ function buildEmployeeRequestsInitData(data: Record<string, unknown>) {
       typeof tabs.accommodationOverview === 'object'
     ? tabs.accommodationOverview as Record<string, unknown>
     : {}
+  const approvals = tabs.approvals && typeof tabs.approvals === 'object'
+    ? tabs.approvals as Record<string, unknown>
+    : {}
   const tableColumns = data.tableColumns
   const role = data.role ?? data.Role
   const userName = String(data.userName ?? '').trim()
+  const approvalDecisionInput = approvals.decisions
+  const approvalDecisions: Record<string, ApprovalDecision> = {}
+  if (approvalDecisionInput != null) {
+    if (typeof approvalDecisionInput !== 'object' ||
+      Array.isArray(approvalDecisionInput)) {
+      throw new Error('Approval decisions must be an employee-number map.')
+    }
+    for (const [employeeNumber, status] of Object.entries(
+      approvalDecisionInput as Record<string, unknown>,
+    )) {
+      if (status !== 'Approved' && status !== 'Management Refusal') {
+        throw new Error(`Approval decision for employee ${employeeNumber} has an invalid status.`)
+      }
+      approvalDecisions[employeeNumber] = status
+    }
+  }
   const employeeInput = employeeRequests.employees ?? data.employees
   const employeeRows = Array.isArray(employeeInput)
     ? normalizeFormTableRows('employees', employeeInput, tableColumns)
@@ -344,6 +364,7 @@ function buildEmployeeRequestsInitData(data: Record<string, unknown>) {
     role,
     employees: employeesWithPendingRequests,
     currentWorkerRequests,
+    approvalDecisions,
     userName,
     flights: Array.isArray(employeeRequests.flights ?? data.flights)
       ? normalizeFormTableRows(
@@ -364,6 +385,7 @@ function buildTabSaveChanges(
   workers: TemporaryWorkerRow[],
   accommodationChanges: PendingAccommodationChange[],
   rollCallAccommodations: Record<string, unknown>[] | null,
+  approvalRequests: Record<string, unknown>[] = [],
 ): SaveChanges {
   const enabledComponents = new Set(
     buildVisibleTabs(role)
@@ -380,6 +402,9 @@ function buildTabSaveChanges(
     changes.additionalWorkers = {
       requests: workers.map(buildAdditionalWorkerPayload),
     }
+  }
+  if (enabledComponents.has('approvals')) {
+    changes.approvals = { requests: approvalRequests }
   }
   if (enabledComponents.has('accommodationManagement')) {
     changes.accommodationManagement = {

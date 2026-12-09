@@ -1,12 +1,13 @@
-import type { EmployeeRow } from '../../types'
+import type { ApprovalDecision, EmployeeRow } from '../../types'
 
 type Props = {
   requests: EmployeeRow[]
+  decisions: Record<string, ApprovalDecision | ''>
   saving: boolean
-  onDecision: (row: EmployeeRow, status: 'Approved' | 'Management Refusal') => void
+  onDecision: (row: EmployeeRow, status: ApprovalDecision) => void
 }
 
-export function ApprovalsPanel({ requests, saving, onDecision }: Props) {
+export function ApprovalsPanel({ requests, decisions, saving, onDecision }: Props) {
   return (
     <div id="approvals-panel" role="tabpanel" aria-labelledby="approvals-tab">
       <div className="table-toolbar">
@@ -44,18 +45,20 @@ export function ApprovalsPanel({ requests, saving, onDecision }: Props) {
                   <td>
                     <div className="approval-actions">
                       <button
-                        className="button button-outline"
+                        className={`button button-outline${decisions[request.__lfRowId] === 'Approved' ? ' is-selected' : ''}`}
                         type="button"
                         aria-label={`Approve request for ${String(request.FullName || request.Employee_Number)}`}
+                        aria-pressed={decisions[request.__lfRowId] === 'Approved'}
                         disabled={saving}
                         onClick={() => onDecision(request, 'Approved')}
                       >
                         Approve
                       </button>
                       <button
-                        className="button button-outline"
+                        className={`button button-outline${decisions[request.__lfRowId] === 'Management Refusal' ? ' is-selected' : ''}`}
                         type="button"
                         aria-label={`Deny request for ${String(request.FullName || request.Employee_Number)}`}
+                        aria-pressed={decisions[request.__lfRowId] === 'Management Refusal'}
                         disabled={saving}
                         onClick={() => onDecision(request, 'Management Refusal')}
                       >

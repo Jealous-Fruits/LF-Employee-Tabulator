@@ -52,6 +52,7 @@ import { AccommodationPlaceholderPanel } from './features/accommodations/Accommo
 import type {
   AccommodationDraft,
   AccommodationRecord,
+  ApprovalDecision,
   CurrentWorkerRequest,
   EmployeeRow,
   PageTab,
@@ -82,6 +83,7 @@ function App() {
   const flightOptions = useRef<Record<string, string>>({})
   const originalRows = useRef(new Map<string, string>())
   const originalFlightRows = useRef(new Map<string, string>())
+  const originalApprovalDecisions = useRef(new Map<string, ApprovalDecision | ''>())
   const updatedRows = useRef(new Map<string, EmployeeRow>())
   const [columns, setColumns] = useState<ColumnDefinition[]>([])
   const [rows, setRows] = useState<EmployeeRow[]>([])
@@ -98,6 +100,10 @@ function App() {
   const [userRole, setUserRole] = useState<UserRole | null>(null)
   const [temporaryWorkers, setTemporaryWorkers] = useState<TemporaryWorkerRow[]>([])
   const [currentWorkerRequests, setCurrentWorkerRequests] = useState<CurrentWorkerRequest[]>([])
+  const [approvalDecisions, setApprovalDecisions] = useState<
+    Record<string, ApprovalDecision | ''>
+  >({})
+  const [approvalChangeCount, setApprovalChangeCount] = useState(0)
   const [workerWorksite, setWorkerWorksite] = useState('')
   const [workerCount, setWorkerCount] = useState('1')
   const [workerError, setWorkerError] = useState('')
@@ -203,7 +209,7 @@ function App() {
             ? { type: 'employee-tabulator:submission-ready' }
             : {
                 type: 'employee-tabulator:submission-blocked',
-                message: 'Save or remove the pending employee request changes before submitting the form.',
+                message: 'Save pending changes before submitting the form.',
               },
           LF_SANDBOX_ORIGIN,
         )
@@ -221,6 +227,10 @@ function App() {
           originalRows.current.set(row.__lfRowId, requestSnapshot(row))
           originalFlightRows.current.set(row.__lfRowId, flightSnapshot(row))
         }
+        for (const [rowId, status] of Object.entries(operation.approvalDecisionSnapshots)) {
+          originalApprovalDecisions.current.set(rowId, status)
+        }
+        setApprovalChangeCount(0)
         const savedWorkerIds = new Set(operation.workerRowIds)
         setTemporaryWorkers((current) =>
           current.map((worker) =>
@@ -288,7 +298,7 @@ function App() {
         }
         pendingOperation.current = null
         setSavingState(false)
-        setSaveNotice(`The form could not save employee travel rows: ${String(data.message ?? 'Unknown error')}`)
+        setSaveNotice(`The form could not save the requested changes: ${String(data.message ?? 'Unknown error')}`)
         return
       }
 
@@ -422,6 +432,19 @@ function App() {
         receivedRole,
         userName.current,
       )
+      const initialApprovalDecisions = Object.fromEntries(
+        normalizedRows
+          .filter((row) => String(row.Request_Status ?? '').trim() === 'Requested')
+          .map((row) => [
+            row.__lfRowId,
+            initData.approvalDecisions[String(row.Employee_Number ?? '').trim()] ?? '',
+          ]),
+      ) as Record<string, ApprovalDecision | ''>
+      originalApprovalDecisions.current = new Map(
+        Object.entries(initialApprovalDecisions),
+      )
+      setApprovalDecisions(initialApprovalDecisions)
+      setApprovalChangeCount(0)
       const lowestPendingEmployeeNumber = receivedCurrentWorkerRequests.reduce(
         (lowest, request) => Math.min(lowest, Number(request.Employee_Number)),
         0,
@@ -583,9 +606,27 @@ function App() {
     }
   }, [activeTab, columns, ready, rows])
 
-  // Validate pending changes and save employee and temporary-worker requests together.
+  function getChangedApprovalDecisions(
+    decisions: Record<string, ApprovalDecision | ''> = approvalDecisions,
+  ) {
+    return rows.flatMap((row) => {
+      if (String(row.Request_Status ?? '').trim() !== 'Requested') return []
+      const status = decisions[row.__lfRowId] ?? ''
+      if (!status || originalApprovalDecisions.current.get(row.__lfRowId) === status) {
+        return []
+      }
+      return [{
+        rowId: row.__lfRowId,
+        Employee_Number: String(row.Employee_Number ?? '').trim(),
+        Status: status,
+      }]
+    })
+  }
+
+  // Validate pending changes and save employee, approval, and worker requests together.
   function saveChanges() {
     if (savingRef.current) return
+    const changedApprovalDecisions = getChangedApprovalDecisions()
 
     // Drop stale dirty entries and compare the remaining rows with their baselines.
     const changedRows = [...updatedRows.current.values()].filter((row) => {
@@ -659,6 +700,10 @@ function App() {
       unsavedWorkers,
       accommodationChanges,
       rollCallAccommodations,
+      changedApprovalDecisions.map(({ Employee_Number, Status }) => ({
+        Employee_Number,
+        Status,
+      })),
     )
     const requests = Object.values(changes).flatMap((component) => component.requests)
     const hasRollCallChange = Boolean(changes.rollCallAccommodations)
@@ -687,6 +732,9 @@ function App() {
       operationId,
       employeeRows: changedRows as RequestRow[],
       workerRowIds,
+      approvalDecisionSnapshots: Object.fromEntries(
+        changedApprovalDecisions.map(({ rowId, Status }) => [rowId, Status]),
+      ),
       accommodationChanges: role.current === 'HR' ? accommodationChanges : [],
       rollCallUnitIds: rollCallSelectionChanged ? [...rollCallUnitIds] : null,
     }
@@ -901,7 +949,7 @@ function App() {
       .filter(Boolean),
   )].sort((left, right) => left.localeCompare(right))
   const pendingChangeCount = changeCount + unsavedWorkerCount +
-    pendingAccommodationCount + pendingRollCallCount
+    pendingAccommodationCount + pendingRollCallCount + approvalChangeCount
   const shouldWarnBeforeUnload = ready &&
     (pendingChangeCount > 0 || saving || hasUnsubmittedFormChanges)
 
@@ -934,19 +982,14 @@ function App() {
     String(row.Request_Status ?? '').trim() === 'Requested',
   )
 
-  function decideApproval(row: EmployeeRow, status: 'Approved' | 'Management Refusal') {
-    const updatedRow = { ...row, Request_Status: status }
-    setRows((current) => current.map((candidate) =>
-      candidate.__lfRowId === row.__lfRowId ? updatedRow : candidate,
-    ))
-    if (Number(row.Employee_Number) < 0) {
-      setCurrentWorkerRequests((current) => current.map((request) =>
-        request.Employee_Number === String(row.Employee_Number)
-          ? { ...request, Status: status }
-          : request,
-      ))
+  function decideApproval(row: EmployeeRow, status: ApprovalDecision) {
+    const updatedDecisions = {
+      ...approvalDecisions,
+      [row.__lfRowId]: status,
     }
-    trackUpdate(updatedRow)
+    setApprovalDecisions(updatedDecisions)
+    setApprovalChangeCount(getChangedApprovalDecisions(updatedDecisions).length)
+    setSaveNotice('')
   }
 
   // Render the request heading, workflow tabs, active panel, and shared save controls.
@@ -1045,6 +1088,7 @@ function App() {
         ) : activeTab === 'approvals' ? (
           <ApprovalsPanel
             requests={approvalRequests}
+            decisions={approvalDecisions}
             saving={saving}
             onDecision={decideApproval}
           />
@@ -1092,7 +1136,7 @@ function App() {
       {/* Save all pending edits and show their current save/submission status. */}
       <div className="save-bar">
         <span>{saveNotice || (pendingChangeCount
-          ? `${changeCount} employee change${changeCount === 1 ? '' : 's'}, ${unsavedWorkerCount} new worker request${unsavedWorkerCount === 1 ? '' : 's'}, ${pendingAccommodationCount} accommodation change${pendingAccommodationCount === 1 ? '' : 's'}, and ${pendingRollCallCount} roll call selection change${pendingRollCallCount === 1 ? '' : 's'} ready to send`
+          ? `${changeCount} employee change${changeCount === 1 ? '' : 's'}, ${approvalChangeCount} approval decision${approvalChangeCount === 1 ? '' : 's'}, ${unsavedWorkerCount} new worker request${unsavedWorkerCount === 1 ? '' : 's'}, ${pendingAccommodationCount} accommodation change${pendingAccommodationCount === 1 ? '' : 's'}, and ${pendingRollCallCount} roll call selection change${pendingRollCallCount === 1 ? '' : 's'} ready to send`
           : 'No changes to send yet')}</span>
         <button className="button button-save" type="button" onClick={saveChanges} disabled={!ready || pendingChangeCount === 0 || saving}>
           {saving ? 'Saving changes...' : 'Save for Review'} <span aria-hidden="true">↗</span>

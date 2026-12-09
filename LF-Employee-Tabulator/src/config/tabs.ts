@@ -24,6 +24,7 @@ const TAB_DEFINITIONS: readonly TabDefinition[] = [
     panelId: 'approvals-panel',
     description: 'Review pending employee requests and approve or deny them.',
     roles: ['SeniorManager'],
+    saveComponent: 'approvals',
   },
   {
     id: 'flight-entry',

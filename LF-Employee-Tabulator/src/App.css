@@ -680,6 +680,12 @@
   gap: 6px;
 }
 
+.approval-actions .is-selected {
+  border-color: var(--forest);
+  background: var(--forest);
+  color: #fff;
+}
+
 .remove-worker {
   border: 0;
   padding: 5px;

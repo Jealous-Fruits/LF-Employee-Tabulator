@@ -47,9 +47,12 @@ export type CurrentWorkerRequest = {
   Email: string
 }
 
+export type ApprovalDecision = 'Approved' | 'Management Refusal'
+
 export type SaveComponentKey =
   | 'employeeRequests'
   | 'additionalWorkers'
+  | 'approvals'
   | 'accommodationManagement'
   | 'rollCallAccommodations'
 
@@ -89,6 +92,7 @@ export type PendingOperation =
     operationId: string
     employeeRows: RequestRow[]
     workerRowIds: string[]
+    approvalDecisionSnapshots: Record<string, ApprovalDecision>
     accommodationChanges: PendingAccommodationChange[]
     rollCallUnitIds: string[] | null
   }

@@ -44,6 +44,13 @@ const FIELD_IDS = Object.freeze({
       rate: 182,
     },
   },
+  approvalsOutput: {
+    table: 183,
+    columns: {
+      employeeNumber: 184,
+      status: 185,
+    },
+  },
   additionalWorkerOutput: {
     table: 151,
     columns: {
@@ -76,6 +83,7 @@ const SECTION_ACTIONED_OPTIONS = [
   "WorkerAccommodation",
   "Reservation",
   "AccommodationManagement",
+  "Approval",
 ];
 const DATA_COMPONENTS = Object.freeze({
   employeeTable: {
@@ -111,7 +119,7 @@ const DATA_COMPONENTS = Object.freeze({
 const TAB_DEFINITIONS = Object.freeze({
   employeeRequests: { roles: ["HR", "Manager", "SeniorManager"], saveEnabled: true },
   additionalWorkers: { roles: ["HR", "Manager", "SeniorManager"], saveEnabled: true },
-  approvals: { roles: ["SeniorManager"], saveEnabled: false },
+  approvals: { roles: ["SeniorManager"], saveEnabled: true },
   accommodationManagement: { roles: ["HR"], saveEnabled: true },
   rollCallAccommodations: { roles: ["HR", "Manager", "SeniorManager"], saveEnabled: true },
   flightEntry: { roles: ["HR"], saveEnabled: false },
@@ -305,7 +313,7 @@ function verifyTabulatorSubmissionState() {
       console.error("[LF bridge] timed out checking employee request changes before submission");
       finish({
         allowed: false,
-        message: "Could not verify employee request changes. Wait for the employee page to respond, then submit again.",
+        message: "Could not verify pending changes. Wait for the employee page to respond, then submit again.",
       });
     }, 2000);
 
@@ -318,7 +326,7 @@ function verifyTabulatorSubmissionState() {
       console.error("[LF bridge] could not check employee request changes before submission", error);
       finish({
         allowed: false,
-        message: "Could not verify employee request changes. Reload the employee page, then submit again.",
+        message: "Could not verify pending changes. Reload the employee page, then submit again.",
       });
     }
   });
@@ -452,6 +460,40 @@ function readAdditionalWorkerOutputTable() {
     fieldId: FIELD_IDS.additionalWorkerOutput.table,
   });
   return toTabulatorData(rawValues, "additionalWorkerOutput");
+}
+
+function readApprovalOutputTable() {
+  const rawValues = LFForm.getFieldValues({
+    fieldId: FIELD_IDS.approvalsOutput.table,
+  });
+  return toTabulatorData(rawValues, "approvalsOutput");
+}
+
+function readApprovalDecisions() {
+  const table = readApprovalOutputTable();
+  const employeeNumbers = readTableColumnValues(
+    table,
+    FIELD_IDS.approvalsOutput.columns.employeeNumber,
+    "approval output table",
+  ).map(tableFieldText);
+  const statuses = readTableColumnValues(
+    table,
+    FIELD_IDS.approvalsOutput.columns.status,
+    "approval output table",
+  ).map(tableFieldText);
+  const decisions = {};
+  for (let index = 0; index < employeeNumbers.length; index++) {
+    const employeeNumber = employeeNumbers[index];
+    const status = statuses[index];
+    if (!employeeNumber && !status) continue;
+    if (!employeeNumber || !["Approved", "Management Refusal"].includes(status)) {
+      throw new Error(
+        `Approval output row ${index + 1} must have an employee number and a valid decision status.`,
+      );
+    }
+    decisions[employeeNumber] = status;
+  }
+  return decisions;
 }
 
 function readPendingWorkerRequestRows() {
@@ -610,6 +652,9 @@ function buildTabsData(role) {
     additionalWorkers: buildAdditionalWorkersTabData(pendingWorkerRequests),
     accommodationOverview: buildAccommodationOverviewTabData(),
   };
+  if (role === "SeniorManager") {
+    tabs.approvals = { decisions: readApprovalDecisions() };
+  }
   if (role === "HR") {
     tabs.flightEntry = buildFlightEntryTabData();
   }
@@ -839,6 +884,19 @@ function normalizeSaveRequest(
   pendingWorkerRequestsByEmployee,
   returningEmployeeRatesByEmployee,
 ) {
+  if (component === "approvals") {
+    const employeeNumber = String(request.Employee_Number ?? "").trim();
+    const status = String(request.Status ?? "").trim();
+    if (!employeeNumber) {
+      throw new Error(`Approval decision ${index + 1} requires an employee number.`);
+    }
+    if (!["Approved", "Management Refusal"].includes(status)) {
+      throw new Error(
+        `Approval decision ${index + 1} must be "Approved" or "Management Refusal".`,
+      );
+    }
+    return { Employee_Number: employeeNumber, Status: status };
+  }
   if (component === "additionalWorkers") {
     return {
       ...normalizeAdditionalWorkerRequest(request, index, schemaVersion),
@@ -937,11 +995,18 @@ function summaryDateTime(value) {
 function buildSaveSummary(requests, rollCallAccommodations = pendingRollCallAccommodations) {
   const employeeSummaries = [];
   const specificNewHireSummaries = [];
+  const approvalSummaries = [];
   const anonymousNewHiresByWorksite = new Map();
 
   for (const rawRequest of requests) {
     const request = rawRequest ?? {};
     const employeeNumber = String(request.Employee_Number ?? "").trim();
+    if (request.__approval === true) {
+      approvalSummaries.push(
+        `<li><strong>Employee #${escapeHtml(employeeNumber || "unknown")}</strong> — ${escapeHtml(request.Status)}</li>`,
+      );
+      continue;
+    }
     const isNewHire = Number(employeeNumber) < 0;
     const name = [
       request.FirstName,
@@ -1021,6 +1086,9 @@ function buildSaveSummary(requests, rollCallAccommodations = pendingRollCallAcco
   const employeeSection = employeeSummaries.length
     ? `<h4>Employee requests</h4><ul>${employeeSummaries.join("")}</ul>`
     : "";
+  const approvalSection = approvalSummaries.length
+    ? `<h4>Approvals</h4><ul>${approvalSummaries.join("")}</ul>`
+    : "";
   const specificNewHireSection = specificNewHireSummaries.length
     ? `<h4>Specific New Worker Requests</h4><ul>${specificNewHireSummaries.join("")}</ul>`
     : "";
@@ -1039,7 +1107,7 @@ function buildSaveSummary(requests, rollCallAccommodations = pendingRollCallAcco
       .join("")}</ul>`
     : "";
 
-  return `<h3>Review pending changes</h3><p>${employeeSummaries.length} employee request(s) and ${newHireCount} new hire(s) are pending submission. Verify these details before submitting the form.</p>${employeeSection}${specificNewHireSection}${anonymousNewHireSection}${rollCallSection}`;
+  return `<h3>Review pending changes</h3><p>${employeeSummaries.length} employee request(s), ${newHireCount} new hire(s), and ${approvalSummaries.length} approval decision(s) are pending submission. Verify these details before submitting the form.</p>${employeeSection}${approvalSection}${specificNewHireSection}${anonymousNewHireSection}${rollCallSection}`;
 }
 
 async function writeSaveSummary(content) {
@@ -1574,6 +1642,133 @@ async function synchronizeRollCallAccommodationRows(requests) {
   };
 }
 
+async function writeApprovalDecisionsToOutputTable(requests) {
+  if (requests.length === 0) return 0;
+
+  const table = readApprovalOutputTable();
+  const employeeNumbers = readTableColumnValues(
+    table,
+    FIELD_IDS.approvalsOutput.columns.employeeNumber,
+    "approval output table",
+  ).map(tableFieldText);
+  const statuses = readTableColumnValues(
+    table,
+    FIELD_IDS.approvalsOutput.columns.status,
+    "approval output table",
+  );
+  const existingRowsByEmployee = new Map();
+  for (let index = 0; index < employeeNumbers.length; index++) {
+    const employeeNumber = employeeNumbers[index];
+    if (!employeeNumber) continue;
+    const indices = existingRowsByEmployee.get(employeeNumber) ?? [];
+    indices.push(index);
+    existingRowsByEmployee.set(employeeNumber, indices);
+  }
+
+  const seenEmployees = new Set();
+  const rowsToAdd = [];
+  const rowsToUpdate = [];
+  for (const request of requests) {
+    const employeeNumber = String(request.Employee_Number ?? "").trim();
+    if (seenEmployees.has(employeeNumber)) {
+      throw new Error(`Approval save contains duplicate employee number ${employeeNumber}.`);
+    }
+    seenEmployees.add(employeeNumber);
+    const existingIndices = existingRowsByEmployee.get(employeeNumber);
+    if (existingIndices?.length) {
+      for (const index of existingIndices) {
+        rowsToUpdate.push({ index, previousStatus: tableFieldText(statuses[index]), request });
+      }
+    } else {
+      rowsToAdd.push(request);
+    }
+  }
+
+  const firstAddedIndex = table.rows.length;
+  if (rowsToAdd.length > 0) {
+    await LFForm.addRow(
+      { fieldId: FIELD_IDS.approvalsOutput.table },
+      rowsToAdd.length,
+    );
+  }
+  const fieldWrites = rowsToUpdate.map(({ index, request }) =>
+    setOutputFieldValue(
+      "approvalStatus",
+      FIELD_IDS.approvalsOutput.columns.status,
+      index,
+      request.Status,
+    ),
+  );
+  for (let offset = 0; offset < rowsToAdd.length; offset++) {
+    const request = rowsToAdd[offset];
+    const index = firstAddedIndex + offset;
+    fieldWrites.push(
+      setOutputFieldValue(
+        "approvalEmployeeNumber",
+        FIELD_IDS.approvalsOutput.columns.employeeNumber,
+        index,
+        request.Employee_Number,
+      ),
+      setOutputFieldValue(
+        "approvalStatus",
+        FIELD_IDS.approvalsOutput.columns.status,
+        index,
+        request.Status,
+      ),
+    );
+  }
+
+  const writeResults = await Promise.allSettled(fieldWrites);
+  const failedWrite = writeResults.find((result) => result.status === "rejected");
+  if (failedWrite) {
+    const rollbackFailures = [];
+    const statusRollbackResults = await Promise.allSettled(
+      rowsToUpdate.map(({ index, previousStatus }) =>
+        setOutputFieldValue(
+          "approvalStatusRollback",
+          FIELD_IDS.approvalsOutput.columns.status,
+          index,
+          previousStatus,
+        ),
+      ),
+    );
+    statusRollbackResults.forEach((result, index) => {
+      if (result.status === "rejected") {
+        rollbackFailures.push({
+          index: rowsToUpdate[index].index,
+          error: result.reason,
+        });
+      }
+    });
+    for (let index = firstAddedIndex + rowsToAdd.length - 1;
+      index >= firstAddedIndex;
+      index--) {
+      try {
+        await LFForm.deleteRow(
+          { fieldId: FIELD_IDS.approvalsOutput.table },
+          index,
+        );
+      } catch (error) {
+        rollbackFailures.push({ index, error });
+      }
+    }
+    if (rollbackFailures.length) {
+      console.error("[LF bridge] failed to roll back incomplete approval decisions", {
+        firstAddedIndex,
+        rowCount: rowsToAdd.length,
+        rollbackFailures,
+      });
+      throw new AggregateError(
+        [failedWrite.reason, ...rollbackFailures.map(({ error }) => error)],
+        "Approval writes failed and incomplete changes could not be fully rolled back.",
+      );
+    }
+    throw failedWrite.reason;
+  }
+
+  return requests.length;
+}
+
 async function writeSaveComponents(changes, operation) {
   const componentResults = {};
   const discardedComponents = [];
@@ -1586,6 +1781,27 @@ async function writeSaveComponents(changes, operation) {
       if (component === "accommodationManagement" && data.requests.length > 0) {
         discardedComponents.push(component);
       }
+      continue;
+    }
+
+    if (component === "approvals") {
+      const rowsSaved = await writeApprovalDecisionsToOutputTable(data.requests);
+      operation.completedComponents.set(component, rowsSaved);
+      componentResults[component] = rowsSaved;
+      const savedEmployeeNumbers = new Set(
+        data.requests.map((request) => String(request.Employee_Number)),
+      );
+      pendingReviewRequests = pendingReviewRequests.filter(
+        (request) => request.__approval !== true ||
+          !savedEmployeeNumbers.has(String(request.Employee_Number)),
+      );
+      pendingReviewRequests = pendingReviewRequests.concat(
+        data.requests.map((request) => ({ ...request, __approval: true })),
+      );
+      console.info("[LF bridge] approval decisions saved to the form", {
+        component,
+        rowsSaved,
+      });
       continue;
     }
 
@@ -1758,10 +1974,14 @@ async function updateActionedSectionsAfterSave(role, changes, componentResults) 
     employeeRequests.some((request) => Number(request.Employee_Number) < 0);
   const hasSavedAdditionalWorkerRequests =
     (componentResults.additionalWorkers ?? 0) > 0;
+  const hasSavedApprovalDecisions = (componentResults.approvals ?? 0) > 0;
 
   if ((role === "Manager" || role === "SeniorManager") &&
     hasSavedExistingEmployeeRows) {
     updates[requestActionSection(role)] = true;
+  }
+  if (role === "SeniorManager" && hasSavedApprovalDecisions) {
+    updates.Approval = true;
   }
   if (role === "Manager" || role === "SeniorManager") {
     if (hasSavedPendingWorkerRows || hasSavedAdditionalWorkerRequests) {
