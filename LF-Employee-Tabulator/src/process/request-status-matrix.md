@@ -22,6 +22,6 @@ This is the current UI transition policy. A transition is available only to the 
 
 Statuses not listed above have no outgoing transitions. HR must move a request to `Approved` before booking or rebooking its flight. HR may deny either a `Requested` or `Approved` request as `HR Refusal` or `Employee Refusal`. Managers can cancel only their own additional-worker requests; this writes `Cancel` to the request Status in table `151`. For returning employees, the existing `Requested` to Blank transition cancels the request. In particular, the legacy **Return Flight Booked** status can remain on existing records and is treated as booked for flight-field edit rules, but it is not offered as a transition.
 
-SeniorManager inherits the Manager transitions and also has an Approvals tab listing requests in `Requested` status. Approval writes `Approved`; denial writes `Management Refusal`.
+SeniorManager inherits the Manager transitions and also has an Approvals tab listing requests in `Requested` status. Approval writes `Approved`; denial writes `Management Refusal`. An employee number in the Do Not Hire List (root `186`, EmployeeNumber field `187`) overrides the displayed Request status to `Do Not Hire`, which is read-only for all roles.
 
 This policy drives the status editor and is separate from Laserfiche form submission authorization. Update this matrix when changing the policy in `requestStatus.ts`.

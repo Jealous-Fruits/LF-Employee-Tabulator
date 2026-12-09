@@ -78,6 +78,7 @@ function isCellEditable(
   userName: string,
 ): boolean {
   if (!columnEditable) return false
+  if (field === 'Request_Status' && rowData.Do_Not_Hire === true) return false
   const requestStatus = String(rowData.Request_Status ?? '').trim()
   const isAdditionalWorkerRequest = Number(rowData.Employee_Number) < 0
   const canStartReturningEmployeeRequest =
@@ -452,6 +453,7 @@ function requestColumns(
         { label: 'HR Refusal', value: 'HR Refusal' },
         { label: 'Employee Refusal', value: 'Employee Refusal' },
         { label: 'Management Refusal', value: 'Management Refusal' },
+        { label: 'Do Not Hire', value: 'Do Not Hire' },
         { label: 'Cancel', value: 'Cancel' },
         { label: 'Arrived', value: 'Arrived' },
         { label: 'Request Return', value: 'Request Return' },

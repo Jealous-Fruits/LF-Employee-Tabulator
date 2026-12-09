@@ -62,7 +62,7 @@ Main repository surfaces:
 ## Data model
 
 Runtime data is message payload data, not a browser database or persisted application store.
-- **Employee row:** employee number, full name, work program, optional HR birthdate and Gender, current status, request status, farm, preferred arrival/departure, and active flight fields.
+- **Employee row:** employee number, full name, work program, optional HR birthdate and Gender, current status, request status, farm, preferred arrival/departure, and active flight fields. The bridge reads Do Not Hire List root `186`, EmployeeNumber field `187`; matching request rows override Request status to `Do Not Hire` and are never editable for that status, regardless of role.
 - **Flight row:** employee number plus flight number, carrier, origin, destination, combined LF DateTime, request/farm/arrival, returning-employee Requester (table `99`, field `180`), and Rate (field `181`).
 - **Temporary worker:** session-local row ID and negative employee number; Worksite, Role, Work Program, Rate, optional paired First Name/Last Name, Referrer, optional phone/email, and saved state.
 - **Current worker request:** row read from the pending requests table at root `160` (ready trigger `170`, Status field `175`, Requester field `177`), keyed by its unique negative `EmployeeNumber`. The bridge derives `FullName` in `LastName, FirstName` format and includes it in the initialization package to match main employee rows. HR sees Requester, Referrer, and Rate; Managers and SeniorManagers see their own new-worker details, while another Manager's Requester may be shown without the new-hire fields or Rate.
@@ -81,7 +81,7 @@ Only the Laserfiche form persists data. The page does not use browser storage or
 1. **Handshake and initialization**
    - `form.js` discovers the hosted frame and sends a hello retry loop.
    - The page replies ready, validates the origin/source, then receives one versioned init payload.
-   - The bridge debounces package sending for one second after all required employee, PII, work-program, accommodation, flight, worksite, pending-worker-request, and role signals arrive. It forces a send after 20 seconds from iframe connection even if triggers are missing, logging the missing component names; this accommodates sequential lookups over large tables and empty tables with no change event.
+   - The bridge debounces package sending for one second after all required employee, Do Not Hire List, PII, work-program, accommodation, flight, worksite, pending-worker-request, and role signals arrive. Do Not Hire List root `186` doubles as its readiness signal because no separate trigger field was provided. It forces a send after 20 seconds from iframe connection even if triggers are missing, logging the missing component names; this accommodates sequential lookups over large tables and empty tables with no change event.
    - The bridge packages raw rows keyed by Laserfiche labels and column metadata. The page maps labels using `src/config/formTables.ts`, joins employee, PII, and work-program rows, compares received columns with expected contracts, and returns a schema report to the bridge for logging. The app accepts init schema v2 for rollout compatibility. Deploy the updated form bridge before the app's new additional-worker schema; legacy worker payloads without the new required fields are rejected.
 
 2. **Role-based employee edit**
@@ -91,6 +91,7 @@ Only the Laserfiche form persists data. The page does not use browser storage or
    - Returning-employee Requester and Rate are read from table `99` fields `180` and `181`. A Manager may start a blank-status returning request; the app assigns the current User Name as Requester locally, then only that Manager may edit/cancel it. Rate is visible only to its Requester and written to output table `71`, field `182`. New-worker details are populated only when Requester matches the current Manager; Requester remains visible for returning employees.
    - For negative-ID additional-worker requests, the matching Manager can choose `Cancel`; the save payload writes Status `Cancel` to table `151`.
    - HR edits flight fields only for appropriate booked states.
+   - Do Not Hire List matches override Request status to `Do Not Hire` and lock that status for all roles.
    - Flight edits sharing a flight number can update matching displayed rows.
    - Selecting a known future flight fills its definition; manually entering a new flight clears it for entry.
 

@@ -1,5 +1,6 @@
 const FIELD_IDS = Object.freeze({
   employeeTable: { table: 93, ready: 97 },
+  doNotHireList: { table: 186, ready: 186, employeeNumber: 187 },
   employeePii: { table: 123, ready: 128 },
   employeeWorkprograms: { table: 124, ready: 129 },
   accommodations: {
@@ -89,6 +90,10 @@ const DATA_COMPONENTS = Object.freeze({
   employeeTable: {
     table: FIELD_IDS.employeeTable.table,
     ready: FIELD_IDS.employeeTable.ready,
+  },
+  doNotHireList: {
+    table: FIELD_IDS.doNotHireList.table,
+    ready: FIELD_IDS.doNotHireList.ready,
   },
   employeePii: {
     table: FIELD_IDS.employeePii.table,
@@ -368,6 +373,18 @@ function readEmployeeRows() {
   return toTabulatorData(employeeTable, "employees", true).rows;
 }
 
+function readDoNotHireEmployeeNumbers() {
+  const rawValues = LFForm.getFieldValues({
+    fieldId: FIELD_IDS.doNotHireList.table,
+  });
+  const table = toTabulatorData(rawValues, "doNotHireList", true);
+  return readTableColumnValues(
+    table,
+    FIELD_IDS.doNotHireList.employeeNumber,
+    "Do Not Hire list",
+  ).map(tableFieldText).filter(Boolean);
+}
+
 function tableFieldText(value) {
   if (value && typeof value === "object") {
     return String(value.data ?? value.value ?? value.label ?? "").trim();
@@ -595,6 +612,7 @@ function buildSharedData() {
 function buildEmployeeRequestsTabData(role, pendingWorkerRequests) {
   return {
     employees: readEmployeeRows(),
+    doNotHireEmployeeNumbers: readDoNotHireEmployeeNumbers(),
     employeePii: role === "HR" ? readEmployeePiiRows() : [],
     employeeWorkprograms: readEmployeeWorkprogramRows(),
     flights: readFlightRows(),
@@ -2267,6 +2285,14 @@ LFForm.onFieldChange(
     sendDataToTabulator();
   },
   { fieldId: FIELD_IDS.employeeTable.ready },
+);
+
+LFForm.onFieldChange(
+  () => {
+    markDataComponentReceived("doNotHireList");
+    sendDataToTabulator();
+  },
+  { fieldId: FIELD_IDS.doNotHireList.ready },
 );
 
 LFForm.onFieldChange(

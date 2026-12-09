@@ -431,6 +431,7 @@ function App() {
         flightRows,
         receivedRole,
         userName.current,
+        initData.doNotHireEmployeeNumbers,
       )
       const initialApprovalDecisions = Object.fromEntries(
         normalizedRows

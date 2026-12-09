@@ -56,7 +56,11 @@ function buildRequestRows(
   flights: Record<string, unknown>[] = [],
   role: UserRole | null = null,
   userName = '',
+  doNotHireEmployeeNumbers: string[] = [],
 ): RequestRow[] {
+  const doNotHireEmployeeNumberSet = new Set(
+    doNotHireEmployeeNumbers.map((employeeNumber) => employeeNumber.trim()),
+  )
   const flightsByEmployee = new Map<string, Record<string, unknown>[]>()
   for (const flight of flights) {
     const employeeNumber = String(flight.Employee_Number ?? '')
@@ -83,10 +87,13 @@ function buildRequestRows(
     const requester = String(request.Requester ?? employee.Requester ?? '')
     const isCurrentUserRequest = Boolean(userName.trim()) &&
       requester.trim() === userName.trim()
+    const isDoNotHire = doNotHireEmployeeNumberSet.has(employeeNumber.trim())
     const rate = isManagerRole(role) && !isCurrentUserRequest
       ? ''
       : String(request.Rate ?? employee.Rate ?? '')
-    const requestStatus = String(request.Request_Status ?? employee.Request_Status ?? '')
+    const requestStatus = isDoNotHire
+      ? 'Do Not Hire'
+      : String(request.Request_Status ?? employee.Request_Status ?? '')
     const activeFlight = employeeFlights.find((flight) =>
       [
         flight.Flight_Number,
@@ -116,6 +123,7 @@ function buildRequestRows(
       Gender: String(employee.Gender ?? ''),
       Status: String(employee.Status ?? employee.status ?? ''),
       Request_Status: requestStatus,
+      Do_Not_Hire: isDoNotHire,
       Farm: String(
         request.Farm ??
           request.Worksite ??
@@ -223,6 +231,24 @@ function buildEmployeeRequestsInitData(data: Record<string, unknown>) {
   const employeeRows = Array.isArray(employeeInput)
     ? normalizeFormTableRows('employees', employeeInput, tableColumns)
     : employeeInput
+  const doNotHireInput = employeeRequests.doNotHireEmployeeNumbers ??
+    data.doNotHireEmployeeNumbers
+  if (doNotHireInput != null && !Array.isArray(doNotHireInput)) {
+    throw new Error('Do Not Hire employee numbers must be an array.')
+  }
+  const doNotHireValues: unknown[] = Array.isArray(doNotHireInput)
+    ? doNotHireInput
+    : []
+  const doNotHireEmployeeNumbers = [...new Set(
+    doNotHireValues
+      .map((value) => {
+        if (typeof value !== 'string' && typeof value !== 'number') {
+          throw new Error('Do Not Hire employee numbers must be strings or numbers.')
+        }
+        return String(value).trim()
+      })
+      .filter(Boolean),
+  )]
   const pendingWorkerRequestInput = employeeRequests.pendingWorkerRequests ??
     additionalWorkers.currentRequests ??
     data.pendingWorkerRequests
@@ -363,6 +389,7 @@ function buildEmployeeRequestsInitData(data: Record<string, unknown>) {
   return {
     role,
     employees: employeesWithPendingRequests,
+    doNotHireEmployeeNumbers,
     currentWorkerRequests,
     approvalDecisions,
     userName,

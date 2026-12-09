@@ -26,6 +26,10 @@ const FORM_TABLE_SCHEMAS = {
       { field: 'Status' },
     ],
   },
+  doNotHireList: {
+    name: 'Do Not Hire List',
+    columns: [{ field: 'Employee_Number', labels: ['EmployeeNumber'] }],
+  },
   employeePii: {
     name: 'employee PII table',
     columns: [
