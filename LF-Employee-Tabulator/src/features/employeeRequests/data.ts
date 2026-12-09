@@ -137,7 +137,11 @@ function toRequestPayload(row: RequestRow): Record<string, unknown> {
     Workprogram: row.Workprogram ?? '',
     Worksite: isPendingWorker ? row.Farm : row.Worksite ?? row.Farm,
     ...(isPendingWorker
-      ? { Status: row.WorkerRequestStatus ?? 'Pending' }
+      ? {
+        Status: row.Request_Status === 'Cancel'
+          ? 'Cancel'
+          : row.WorkerRequestStatus ?? 'Pending',
+      }
       : {}),
     Role: row.Role ?? '',
     Rate: row.Rate ?? '',

@@ -22,8 +22,15 @@ const BOOKED_REQUEST_STATUSES = new Set(['Flight Booked', 'Return Flight Booked'
 export function allowedRequestStatusTransitions(
   role: UserRole | null,
   status: string,
+  isAdditionalWorkerRequest = false,
 ): readonly string[] {
-  return role ? REQUEST_STATUS_TRANSITIONS[role][status] ?? [] : []
+  if (!role) return []
+  const transitions = REQUEST_STATUS_TRANSITIONS[role][status] ?? []
+  return role === 'Manager' &&
+      isAdditionalWorkerRequest &&
+      status === 'Requested'
+    ? [...transitions, 'Cancel']
+    : transitions
 }
 
 export function isBookedRequestStatus(status: string): boolean {

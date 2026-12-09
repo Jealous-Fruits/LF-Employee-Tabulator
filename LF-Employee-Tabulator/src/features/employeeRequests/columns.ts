@@ -82,13 +82,18 @@ function isCellEditable(
     return false
   }
   const requestStatus = String(rowData.Request_Status ?? '').trim()
+  const isAdditionalWorkerRequest = Number(rowData.Employee_Number) < 0
   const isBooked = isBookedRequestStatus(requestStatus)
   const isFlightDefinitionField = (FLIGHT_DEFINITION_FIELDS as readonly string[]).includes(field)
   if (isFlightDefinitionField && !String(rowData.Flight_Number ?? '').trim()) {
     return false
   }
   if (field === 'Request_Status') {
-    return allowedRequestStatusTransitions(role, requestStatus).length > 0
+    return allowedRequestStatusTransitions(
+      role,
+      requestStatus,
+      isAdditionalWorkerRequest,
+    ).length > 0
   }
   if (role === 'HR' && field === 'Gender') {
     return Number(rowData.Employee_Number) < 0
@@ -167,10 +172,15 @@ function requestStatusEditor(
   role: UserRole,
 ): HTMLSelectElement {
   const currentStatus = String(cell.getValue() ?? '')
+  const rowData = cell.getRow().getData() as EmployeeRow
   const select = document.createElement('select')
   const values = [
     currentStatus,
-    ...allowedRequestStatusTransitions(role, currentStatus),
+    ...allowedRequestStatusTransitions(
+      role,
+      currentStatus,
+      Number(rowData.Employee_Number) < 0,
+    ),
   ]
   let completed = false
 
@@ -410,6 +420,7 @@ function requestColumns(
       headerFilter: headerSelectFilter([
         { label: 'Blank', value: EMPTY_REQUEST_STATUS_FILTER },
         { label: 'Requested', value: 'Requested' },
+        { label: 'Cancel', value: 'Cancel' },
         { label: 'Arrived', value: 'Arrived' },
         { label: 'Request Return', value: 'Request Return' },
         { label: 'Flight Booked', value: 'Flight Booked' },

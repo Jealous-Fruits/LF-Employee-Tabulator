@@ -60,7 +60,6 @@ Main repository surfaces:
 ## Data model
 
 Runtime data is message payload data, not a browser database or persisted application store.
-
 - **Employee row:** employee number, full name, work program, optional HR birthdate and Gender, current status, request status, farm, preferred arrival/departure, and active flight fields.
 - **Flight row:** employee number plus flight number, carrier, origin, destination, combined LF DateTime, and request/farm/arrival values.
 - **Temporary worker:** session-local row ID and negative employee number; Worksite, Role, Work Program, Rate, optional paired First Name/Last Name, Referrer, optional phone/email, and saved state.
@@ -85,14 +84,14 @@ Only the Laserfiche form persists data. The page does not use browser storage or
 2. **Role-based employee edit**
    - Manager and HR transitions are centralized in `src/process/requestStatus.ts`; the current matrix is in `src/process/request-status-matrix.md`.
    - The employee-request grid uses role-specific columns over shared rows: Managers see hiring/request fields and read-only flight origin, destination, date, and time, without Birthdate, Gender, flight number, or carrier; HR also sees Requester, Referrer, Rate, Birthdate, Gender, flight number, and carrier. Gender is joined by employee number from PII field `178`; only negative-ID requests are editable, with `M`/`F` choices. HR column headers wrap and widths prioritize long names/destinations over compact numeric/date values.
-   - Managers edit eligible request-status, farm, and preferred-date fields only when the row's Requester matches the current User Name from field `171`.
+   - Managers edit eligible request-status, farm, and preferred-date fields only when the row's Requester matches the current User Name from field `171`. For negative-ID additional-worker requests, the matching Manager can choose `Cancel`; the save payload writes Status `Cancel` to table `151`.
    - HR edits flight fields only for appropriate booked states.
    - Flight edits sharing a flight number can update matching displayed rows.
    - Selecting a known future flight fills its definition; manually entering a new flight clears it for entry.
 
 3. **Additional worker and accommodation edits**
    - Bulk worker actions generate session-local negative employee numbers.
-   - Pending worker requests are read from root `160`, shown read-only in the Current Requests section, and included in the Employee Requests grid with blank employee-only data. Saving a negative-number row routes worker details to table `151`; if flight details are present, its employee number and flight fields are also written to table `71`. Nonnegative employee rows continue to table `71`.
+   - Pending worker requests are read from root `160`, shown read-only in the Current Requests section, and included in the Employee Requests grid with blank employee-only data. Managers can cancel their own request from the grid; that writes Status `Cancel` to table `151`. Saving a negative-number row routes worker details to table `151`; if flight details are present, its employee number and flight fields are also written to table `71`. Nonnegative employee rows continue to table `71`.
    - Pending worker rows are appended to table `151`; `TempEmployeeNumber` identifies each written row, but the bridge does not update existing rows by that identifier, so repeated saves can create duplicate output rows.
    - Roll-call toggles track Unit ID selections and differences from the form baseline.
    - Accommodation Management queues create/update drafts locally; it currently has no write destination.
