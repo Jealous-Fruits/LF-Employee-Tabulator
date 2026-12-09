@@ -1,5 +1,9 @@
 import type { CellComponent, ColumnDefinition, RowComponent } from 'tabulator-tables'
-import { allowedRequestStatusTransitions, isBookedRequestStatus } from '../../process/requestStatus'
+import {
+  allowedRequestStatusTransitions,
+  isBookedRequestStatus,
+  isManagerRole,
+} from '../../process/requestStatus'
 import type { UserRole } from '../../process/requestStatus'
 import type { EmployeeRow } from '../../types'
 import {
@@ -74,15 +78,21 @@ function isCellEditable(
   userName: string,
 ): boolean {
   if (!columnEditable) return false
+  const requestStatus = String(rowData.Request_Status ?? '').trim()
+  const isAdditionalWorkerRequest = Number(rowData.Employee_Number) < 0
+  const canStartReturningEmployeeRequest =
+    isManagerRole(role) &&
+    field === 'Request_Status' &&
+    !isAdditionalWorkerRequest &&
+    !requestStatus
   if (
-    role === 'Manager' &&
+    isManagerRole(role) &&
     (!userName.trim() ||
-      String(rowData.Requester ?? '').trim() !== userName.trim())
+      (String(rowData.Requester ?? '').trim() !== userName.trim() &&
+        !canStartReturningEmployeeRequest))
   ) {
     return false
   }
-  const requestStatus = String(rowData.Request_Status ?? '').trim()
-  const isAdditionalWorkerRequest = Number(rowData.Employee_Number) < 0
   const isBooked = isBookedRequestStatus(requestStatus)
   const isFlightDefinitionField = (FLIGHT_DEFINITION_FIELDS as readonly string[]).includes(field)
   if (isFlightDefinitionField && !String(rowData.Flight_Number ?? '').trim()) {
@@ -104,7 +114,7 @@ function isCellEditable(
   if (role === 'HR' && isFlightDefinitionField) {
     return isBooked
   }
-  if (role !== 'Manager') return false
+  if (!isManagerRole(role)) return false
   if (requestStatus === 'Arrived') return false
   if (field === 'Farm') return Boolean(requestStatus)
   if (field === 'Preferred_Arrival_By') {
@@ -318,6 +328,24 @@ function requestColumns(
       },
     ]
     : []
+  const managerRequestColumns: ColumnDefinition[] = isManagerRole(role)
+    ? [
+      {
+        title: 'Requester',
+        field: 'Requester',
+        minWidth: 140,
+        widthGrow: 1.4,
+        editable: false,
+      },
+      {
+        title: 'Rate',
+        field: 'Rate',
+        minWidth: 78,
+        widthGrow: 0.7,
+        editable: false,
+      },
+    ]
+    : []
   const flightColumns: ColumnDefinition[] = role === 'HR'
     ? [
       {
@@ -420,6 +448,10 @@ function requestColumns(
       headerFilter: headerSelectFilter([
         { label: 'Blank', value: EMPTY_REQUEST_STATUS_FILTER },
         { label: 'Requested', value: 'Requested' },
+        { label: 'Approved', value: 'Approved' },
+        { label: 'HR Refusal', value: 'HR Refusal' },
+        { label: 'Employee Refusal', value: 'Employee Refusal' },
+        { label: 'Management Refusal', value: 'Management Refusal' },
         { label: 'Cancel', value: 'Cancel' },
         { label: 'Arrived', value: 'Arrived' },
         { label: 'Request Return', value: 'Request Return' },
@@ -433,6 +465,7 @@ function requestColumns(
           : String(rowValue ?? '').trim() === filterValue,
     },
     ...hrRequestColumns,
+    ...managerRequestColumns,
     {
       title: 'Worksite',
       field: 'Farm',

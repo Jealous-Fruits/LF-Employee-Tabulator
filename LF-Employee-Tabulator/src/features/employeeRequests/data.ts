@@ -7,6 +7,7 @@ import type {
   SaveComponentKey,
   TemporaryWorkerRow,
 } from '../../types'
+import { isManagerRole } from '../../process/requestStatus'
 import type { UserRole } from '../../process/requestStatus'
 import { buildVisibleTabs } from '../../config/tabs'
 import { normalizeFormTableRows } from '../../config/formTables'
@@ -27,6 +28,7 @@ function flightSnapshot(row: EmployeeRow): string {
 const REQUEST_FIELDS = [
   'Employee_Number',
   'FullName',
+  'Requester',
   'Gender',
   'Status',
   'Request_Status',
@@ -51,6 +53,8 @@ function requestSnapshot(row: EmployeeRow): string {
 function buildRequestRows(
   employees: Record<string, unknown>[],
   flights: Record<string, unknown>[] = [],
+  role: UserRole | null = null,
+  userName = '',
 ): RequestRow[] {
   const flightsByEmployee = new Map<string, Record<string, unknown>[]>()
   for (const flight of flights) {
@@ -72,8 +76,15 @@ function buildRequestRows(
     )
     const employeeFlights = flightsByEmployee.get(employeeNumber) ?? []
     const request = employeeFlights.find((flight) =>
-      flight.Request_Status || flight.Farm || flight.Requested_Arrival,
+      flight.Request_Status || flight.Farm || flight.Requested_Arrival ||
+      flight.Requester || flight.Rate,
     ) ?? employee
+    const requester = String(request.Requester ?? employee.Requester ?? '')
+    const isCurrentUserRequest = Boolean(userName.trim()) &&
+      requester.trim() === userName.trim()
+    const rate = isManagerRole(role) && !isCurrentUserRequest
+      ? ''
+      : String(request.Rate ?? employee.Rate ?? '')
     const requestStatus = String(request.Request_Status ?? employee.Request_Status ?? '')
     const activeFlight = employeeFlights.find((flight) =>
       [
@@ -97,6 +108,8 @@ function buildRequestRows(
           employee.fullName ??
           [employee.FirstName, employee.LastName].filter(Boolean).join(' '),
       ),
+      Requester: requester,
+      Rate: rate,
       Workprogram: String(employee.Workprogram ?? ''),
       Birthdate: dateForGrid(employee.Birthdate),
       Gender: String(employee.Gender ?? ''),
@@ -138,8 +151,10 @@ function toRequestPayload(row: RequestRow): Record<string, unknown> {
     Worksite: isPendingWorker ? row.Farm : row.Worksite ?? row.Farm,
     ...(isPendingWorker
       ? {
-        Status: row.Request_Status === 'Cancel'
-          ? 'Cancel'
+        Status: ['Approved', 'Management Refusal', 'Cancel'].includes(
+          String(row.Request_Status ?? ''),
+        )
+          ? row.Request_Status
           : row.WorkerRequestStatus ?? 'Pending',
       }
       : {}),
@@ -183,6 +198,7 @@ function buildEmployeeRequestsInitData(data: Record<string, unknown>) {
     : {}
   const tableColumns = data.tableColumns
   const role = data.role ?? data.Role
+  const userName = String(data.userName ?? '').trim()
   const employeeInput = employeeRequests.employees ?? data.employees
   const employeeRows = Array.isArray(employeeInput)
     ? normalizeFormTableRows('employees', employeeInput, tableColumns)
@@ -198,23 +214,28 @@ function buildEmployeeRequestsInitData(data: Record<string, unknown>) {
     ).map((request): CurrentWorkerRequest => {
       const firstName = String(request.FirstName ?? '').trim()
       const lastName = String(request.LastName ?? '').trim()
+      const requester = String(request.Requester ?? '')
+      const isVisibleToManager = !isManagerRole(role) ||
+        (Boolean(userName) && requester.trim() === userName)
       return {
         Employee_Number: String(request.Employee_Number ?? '').trim(),
-        Worksite: String(request.Worksite ?? ''),
-        Requester: String(request.Requester ?? ''),
-        Role: String(request.Role ?? ''),
-        WorkProgram: String(request.WorkProgram ?? ''),
-        Rate: String(request.Rate ?? ''),
-        FirstName: String(request.FirstName ?? ''),
-        LastName: String(request.LastName ?? ''),
+        Worksite: isVisibleToManager ? String(request.Worksite ?? '') : '',
+        Requester: requester,
+        Role: isVisibleToManager ? String(request.Role ?? '') : '',
+        WorkProgram: isVisibleToManager ? String(request.WorkProgram ?? '') : '',
+        Rate: isVisibleToManager ? String(request.Rate ?? '') : '',
+        FirstName: isVisibleToManager ? String(request.FirstName ?? '') : '',
+        LastName: isVisibleToManager ? String(request.LastName ?? '') : '',
         FullName: String(
-          request.FullName ??
-            (firstName || lastName ? `${lastName}, ${firstName}` : ''),
+          isVisibleToManager
+            ? request.FullName ??
+              (firstName || lastName ? `${lastName}, ${firstName}` : '')
+            : '',
         ),
         Status: String(request.Status ?? ''),
-        Referrer: String(request.Referrer ?? ''),
-        PhoneNumber: String(request.PhoneNumber ?? ''),
-        Email: String(request.Email ?? ''),
+        Referrer: isVisibleToManager ? String(request.Referrer ?? '') : '',
+        PhoneNumber: isVisibleToManager ? String(request.PhoneNumber ?? '') : '',
+        Email: isVisibleToManager ? String(request.Email ?? '') : '',
       }
     })
     : []
@@ -323,7 +344,7 @@ function buildEmployeeRequestsInitData(data: Record<string, unknown>) {
     role,
     employees: employeesWithPendingRequests,
     currentWorkerRequests,
-    userName: data.userName ?? '',
+    userName,
     flights: Array.isArray(employeeRequests.flights ?? data.flights)
       ? normalizeFormTableRows(
         'flights',

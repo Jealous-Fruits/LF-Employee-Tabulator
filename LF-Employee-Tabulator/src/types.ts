@@ -67,6 +67,7 @@ export type RequestChangeSet = {
 export type PageTab =
   | 'employee-requests'
   | 'additional-workers'
+  | 'approvals'
   | 'flight-entry'
   | 'accommodation-overview'
   | 'worker-accommodation'

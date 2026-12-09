@@ -1,5 +1,6 @@
 import type { RefObject } from 'react'
 import type { UserRole } from '../../process/requestStatus'
+import { isManagerRole } from '../../process/requestStatus'
 
 type Props = {
   tableElement: RefObject<HTMLDivElement | null>
@@ -12,7 +13,7 @@ type Props = {
 
 export function EmployeeRequestsPanel(props: Props) {
   const { tableElement, ready, message, rowCount, changeCount, role } = props
-  const title = role === 'Manager'
+  const title = isManagerRole(role)
     ? 'Manager hiring requests'
     : role === 'HR'
       ? 'HR flight and request management'

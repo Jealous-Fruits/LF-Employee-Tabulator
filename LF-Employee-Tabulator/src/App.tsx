@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { TabulatorFull as Tabulator } from 'tabulator-tables'
 import type { CellComponent, ColumnDefinition, RowComponent } from 'tabulator-tables'
-import { isBookedRequestStatus } from './process/requestStatus'
+import { isBookedRequestStatus, isManagerRole } from './process/requestStatus'
 import type { UserRole } from './process/requestStatus'
 import { buildVisibleTabs, TAB_DEFINITIONS } from './config/tabs'
 import { compareFormTableColumns } from './config/formTables'
@@ -43,6 +43,7 @@ import {
 import { useFlightCsv } from './features/flightEntry/useFlightCsv'
 import { createOperationId } from './lib/operationId'
 import { EmployeeRequestsPanel } from './features/employeeRequests/EmployeeRequestsPanel'
+import { ApprovalsPanel } from './features/approvals/ApprovalsPanel'
 import { AdditionalWorkersPanel } from './features/additionalWorkers/AdditionalWorkersPanel'
 import { FlightEntryPanel } from './features/flightEntry/FlightEntryPanel'
 import { AccommodationOverviewPanel } from './features/accommodations/AccommodationOverviewPanel'
@@ -343,14 +344,16 @@ function App() {
       const employeeRows = initData.employees
       const receivedRole = initData.role
       const receivedCurrentWorkerRequests = initData.currentWorkerRequests
-      if (receivedRole !== 'HR' && receivedRole !== 'Manager') {
+      if (receivedRole !== 'HR' &&
+        receivedRole !== 'Manager' &&
+        receivedRole !== 'SeniorManager') {
         role.current = null
         setUserRole(null)
         setActiveTab('employee-requests')
         clearFlightCsv()
         setReady(false)
         setRowCount(0)
-        setMessage('Employee data must include Role "HR" or "Manager".')
+        setMessage('Employee data must include Role "HR", "Manager", or "SeniorManager".')
         return
       }
       const worksiteValues = initData.worksites
@@ -413,7 +416,12 @@ function App() {
         return String(entry.Worksite ?? entry.Farm ?? entry.Name ?? entry.data ?? '')
       }).filter(Boolean))]
       setWorksites(worksites)
-      const normalizedRows = buildRequestRows(employeeRows, flightRows)
+      const normalizedRows = buildRequestRows(
+        employeeRows,
+        flightRows,
+        receivedRole,
+        userName.current,
+      )
       const lowestPendingEmployeeNumber = receivedCurrentWorkerRequests.reduce(
         (lowest, request) => Math.min(lowest, Number(request.Employee_Number)),
         0,
@@ -531,6 +539,14 @@ function App() {
         String(row.getData().Request_Status ?? '').trim() === 'Requested'
       ) {
         clearFlightAssignment(row)
+      }
+      if (
+        field === 'Request_Status' &&
+        isManagerRole(role.current) &&
+        Number(row.getData().Employee_Number) >= 0 &&
+        String(row.getData().Request_Status ?? '').trim() === 'Requested'
+      ) {
+        row.update({ Requester: userName.current })
       }
 
       const rowData = row.getData() as EmployeeRow
@@ -914,6 +930,24 @@ function App() {
 
   const visibleTabs = ready ? buildVisibleTabs(userRole) : []
   const activeTabDefinition = TAB_DEFINITIONS.find((tab) => tab.id === activeTab)
+  const approvalRequests = rows.filter((row) =>
+    String(row.Request_Status ?? '').trim() === 'Requested',
+  )
+
+  function decideApproval(row: EmployeeRow, status: 'Approved' | 'Management Refusal') {
+    const updatedRow = { ...row, Request_Status: status }
+    setRows((current) => current.map((candidate) =>
+      candidate.__lfRowId === row.__lfRowId ? updatedRow : candidate,
+    ))
+    if (Number(row.Employee_Number) < 0) {
+      setCurrentWorkerRequests((current) => current.map((request) =>
+        request.Employee_Number === String(row.Employee_Number)
+          ? { ...request, Status: status }
+          : request,
+      ))
+    }
+    trackUpdate(updatedRow)
+  }
 
   // Render the request heading, workflow tabs, active panel, and shared save controls.
   return (
@@ -924,10 +958,14 @@ function App() {
           <p className="eyebrow">PEOPLE OPERATIONS <span>/</span> EMPLOYEE REQUESTS</p>
           <h1>{activeTabDefinition?.category === 'accommodation'
             ? activeTabDefinition.label
-            : 'Employee Hiring and Flight Requests'}</h1>
+            : activeTab === 'approvals'
+              ? 'Approvals'
+              : 'Employee Hiring and Flight Requests'}</h1>
           <p className="subheading">{activeTabDefinition?.category === 'accommodation'
             ? 'Accommodation workspace'
-            : 'Track employee hiring and return requests, worksites, and flight details.'}</p>
+            : activeTab === 'approvals'
+              ? 'Review requests awaiting approval.'
+              : 'Track employee hiring and return requests, worksites, and flight details.'}</p>
         </div>
         {activeTabDefinition?.category !== 'accommodation' && (
           <div className="record-total">
@@ -935,11 +973,15 @@ function App() {
               ? rowCount.toLocaleString()
               : activeTab === 'additional-workers'
                 ? temporaryWorkers.length.toLocaleString()
+                : activeTab === 'approvals'
+                  ? approvalRequests.length.toLocaleString()
                 : flightCsvRows.length.toLocaleString()}</strong>
             <span>{activeTab === 'employee-requests'
               ? 'records'
               : activeTab === 'additional-workers'
                 ? 'requested workers'
+                : activeTab === 'approvals'
+                  ? 'pending requests'
                 : 'flight rows'}</span>
           </div>
         )}
@@ -999,6 +1041,12 @@ function App() {
             updateTemporaryWorker={updateTemporaryWorker}
             removeTemporaryWorker={removeTemporaryWorker}
             unsavedWorkerCount={unsavedWorkerCount}
+          />
+        ) : activeTab === 'approvals' ? (
+          <ApprovalsPanel
+            requests={approvalRequests}
+            saving={saving}
+            onDecision={decideApproval}
           />
         ) : activeTab === 'flight-entry' ? (
           <FlightEntryPanel

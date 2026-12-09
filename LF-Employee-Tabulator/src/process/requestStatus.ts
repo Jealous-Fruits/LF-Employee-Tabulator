@@ -1,20 +1,22 @@
-export type UserRole = 'HR' | 'Manager'
+export type UserRole = 'HR' | 'Manager' | 'SeniorManager'
 
-const REQUEST_STATUS_TRANSITIONS: Readonly<
-  Record<UserRole, Readonly<Record<string, readonly string[]>>>
-> = {
-  Manager: {
-    '': ['Requested'],
-    Requested: [''],
-    Arrived: ['Request Return'],
-    'Request Return': ['Arrived'],
-  },
-  HR: {
-    Requested: ['Flight Booked'],
-    'Flight Booked': ['Requested', 'Arrived', 'Flight Missed', 'Request Return'],
-    'Flight Missed': ['Flight Booked'],
-    'Request Return': ['Flight Booked'],
-  },
+export function isManagerRole(role: unknown): boolean {
+  return role === 'Manager' || role === 'SeniorManager'
+}
+
+const MANAGER_REQUEST_STATUS_TRANSITIONS: Readonly<Record<string, readonly string[]>> = {
+  '': ['Requested'],
+  Requested: [''],
+  Arrived: ['Request Return'],
+  'Request Return': ['Arrived'],
+}
+
+const HR_REQUEST_STATUS_TRANSITIONS: Readonly<Record<string, readonly string[]>> = {
+  Requested: ['Approved', 'HR Refusal', 'Employee Refusal'],
+  Approved: ['Flight Booked', 'HR Refusal', 'Employee Refusal'],
+  'Flight Booked': ['Approved', 'Arrived', 'Flight Missed', 'Request Return'],
+  'Flight Missed': ['Approved'],
+  'Request Return': ['Approved'],
 }
 
 const BOOKED_REQUEST_STATUSES = new Set(['Flight Booked', 'Return Flight Booked'])
@@ -25,8 +27,10 @@ export function allowedRequestStatusTransitions(
   isAdditionalWorkerRequest = false,
 ): readonly string[] {
   if (!role) return []
-  const transitions = REQUEST_STATUS_TRANSITIONS[role][status] ?? []
-  return role === 'Manager' &&
+  const transitions = isManagerRole(role)
+    ? MANAGER_REQUEST_STATUS_TRANSITIONS[status] ?? []
+    : HR_REQUEST_STATUS_TRANSITIONS[status] ?? []
+  return isManagerRole(role) &&
       isAdditionalWorkerRequest &&
       status === 'Requested'
     ? [...transitions, 'Cancel']

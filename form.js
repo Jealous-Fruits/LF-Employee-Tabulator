@@ -41,6 +41,7 @@ const FIELD_IDS = Object.freeze({
       flightDateTime: 116,
       newHireName: 120,
       workprogram: 132,
+      rate: 182,
     },
   },
   additionalWorkerOutput: {
@@ -108,12 +109,13 @@ const DATA_COMPONENTS = Object.freeze({
   role: { field: FIELD_IDS.request.role, ready: FIELD_IDS.request.role },
 });
 const TAB_DEFINITIONS = Object.freeze({
-  employeeRequests: { roles: ["HR", "Manager"], saveEnabled: true },
-  additionalWorkers: { roles: ["HR", "Manager"], saveEnabled: true },
+  employeeRequests: { roles: ["HR", "Manager", "SeniorManager"], saveEnabled: true },
+  additionalWorkers: { roles: ["HR", "Manager", "SeniorManager"], saveEnabled: true },
+  approvals: { roles: ["SeniorManager"], saveEnabled: false },
   accommodationManagement: { roles: ["HR"], saveEnabled: true },
-  rollCallAccommodations: { roles: ["HR", "Manager"], saveEnabled: true },
+  rollCallAccommodations: { roles: ["HR", "Manager", "SeniorManager"], saveEnabled: true },
   flightEntry: { roles: ["HR"], saveEnabled: false },
-  accommodationOverview: { roles: ["HR", "Manager"], saveEnabled: false },
+  accommodationOverview: { roles: ["HR", "Manager", "SeniorManager"], saveEnabled: false },
 });
 
 function debounce(func, delay = 500) {
@@ -652,7 +654,10 @@ function requiredDataComponents(role) {
 
 function pendingDataComponents() {
   const role = readUserRole();
-  const componentRole = role === "HR" || role === "Manager" ? role : "Manager";
+  const componentRole =
+    role === "HR" || role === "Manager" || role === "SeniorManager"
+      ? role
+      : "Manager";
   return requiredDataComponents(componentRole)
     .filter(({ name }) => !receivedDataComponents.has(name));
 }
@@ -826,7 +831,14 @@ function normalizeAdditionalWorkerRequest(request, index, schemaVersion) {
   return worker;
 }
 
-function normalizeSaveRequest(component, request, index, schemaVersion) {
+function normalizeSaveRequest(
+  component,
+  request,
+  index,
+  schemaVersion,
+  pendingWorkerRequestsByEmployee,
+  returningEmployeeRatesByEmployee,
+) {
   if (component === "additionalWorkers") {
     return {
       ...normalizeAdditionalWorkerRequest(request, index, schemaVersion),
@@ -834,7 +846,48 @@ function normalizeSaveRequest(component, request, index, schemaVersion) {
     };
   }
   if (component === "employeeRequests" && Number(request.Employee_Number) < 0) {
-    return normalizeAdditionalWorkerRequest(request, index, schemaVersion);
+    const sourceRequest = pendingWorkerRequestsByEmployee.get(
+      String(request.Employee_Number ?? "").trim(),
+    );
+    const requestWithSource = { ...request };
+    if (sourceRequest) {
+      for (const field of [
+        "Worksite",
+        "Role",
+        "WorkProgram",
+        "Rate",
+        "FirstName",
+        "LastName",
+        "Referrer",
+        "PhoneNumber",
+        "Email",
+        "Gender",
+      ]) {
+        if (!String(requestWithSource[field] ?? "").trim()) {
+          requestWithSource[field] = sourceRequest[field] ?? "";
+        }
+      }
+    }
+    return normalizeAdditionalWorkerRequest(
+      requestWithSource,
+      index,
+      schemaVersion,
+    );
+  }
+  if (
+    component === "employeeRequests" &&
+    Number(request.Employee_Number) >= 0 &&
+    !String(request.Rate ?? "").trim() &&
+    ["Approved", "Management Refusal"].includes(
+      String(request.Request_Status ?? ""),
+    )
+  ) {
+    return {
+      ...request,
+      Rate: returningEmployeeRatesByEmployee.get(
+        String(request.Employee_Number ?? "").trim(),
+      ) ?? "",
+    };
   }
   return { ...request };
 }
@@ -1010,7 +1063,7 @@ async function setOutputFieldValue(fieldName, fieldId, index, value) {
 
 function normalizeSaveComponents(message) {
   const role = readUserRole();
-  if (role !== "HR" && role !== "Manager") {
+  if (role !== "HR" && role !== "Manager" && role !== "SeniorManager") {
     throw new Error("Cannot save requests without a recognized user role.");
   }
   const schemaVersion = message.schemaVersion ?? 2;
@@ -1021,6 +1074,40 @@ function normalizeSaveComponents(message) {
   }
 
   if (message.changes && typeof message.changes === "object") {
+    const employeeRequests = message.changes.employeeRequests;
+    const hasPendingWorkerChanges =
+      employeeRequests &&
+      Array.isArray(employeeRequests.requests) &&
+      employeeRequests.requests.some(
+        (request) => Number(request?.Employee_Number) < 0,
+      );
+    const pendingWorkerRequestsByEmployee = new Map(
+      hasPendingWorkerChanges
+        ? readPendingWorkerRequestRows().map((request) => [
+          String(request.Employee_Number ?? "").trim(),
+          request,
+        ])
+        : [],
+    );
+    const hasReturningEmployeeDecisions =
+      role === "SeniorManager" &&
+      employeeRequests &&
+      Array.isArray(employeeRequests.requests) &&
+      employeeRequests.requests.some(
+        (request) =>
+          Number(request?.Employee_Number) >= 0 &&
+          ["Approved", "Management Refusal"].includes(
+            String(request?.Request_Status ?? ""),
+          ),
+      );
+    const returningEmployeeRatesByEmployee = new Map(
+      hasReturningEmployeeDecisions
+        ? readFlightRows().map((request) => [
+          String(request.Employee_Number ?? "").trim(),
+          request.Rate ?? "",
+        ])
+        : [],
+    );
     const allowedComponents = Object.entries(TAB_DEFINITIONS)
       .filter(([, definition]) =>
         definition.saveEnabled && definition.roles.includes(role),
@@ -1046,7 +1133,14 @@ function normalizeSaveComponents(message) {
           if (!request || typeof request !== "object" || Array.isArray(request)) {
             throw new Error(`Save component "${name}" contains an invalid request.`);
           }
-          return normalizeSaveRequest(name, request, index, schemaVersion);
+          return normalizeSaveRequest(
+            name,
+            request,
+            index,
+            schemaVersion,
+            pendingWorkerRequestsByEmployee,
+            returningEmployeeRatesByEmployee,
+          );
         }),
       };
     }
@@ -1225,6 +1319,12 @@ async function appendEmployeeRequestsToOutputTable(requests, flightOnly = false)
         FIELD_IDS.output.columns.workprogram,
         index,
         String(request.Workprogram ?? ""),
+      ),
+      setOutputFieldValue(
+        "rate",
+        FIELD_IDS.output.columns.rate,
+        index,
+        String(request.Rate ?? ""),
       ),
     );
   }
@@ -1637,13 +1737,13 @@ async function removeTemporaryWorkerRows(employeeNumbers) {
 }
 
 function requestActionSection(role) {
-  if (role === "Manager") return "Rehire";
+  if (role === "Manager" || role === "SeniorManager") return "Rehire";
   if (role === "HR") return "Flight";
   throw new Error("Cannot action request workflows without a recognized user role.");
 }
 
 function newHireRequestActionSection(role) {
-  if (role === "Manager") return "ManagerHireRequest";
+  if (role === "Manager" || role === "SeniorManager") return "ManagerHireRequest";
   if (role === "HR") return "Flight";
   throw new Error("Cannot action new-hire requests without a recognized user role.");
 }
@@ -1659,10 +1759,11 @@ async function updateActionedSectionsAfterSave(role, changes, componentResults) 
   const hasSavedAdditionalWorkerRequests =
     (componentResults.additionalWorkers ?? 0) > 0;
 
-  if (role === "Manager" && hasSavedExistingEmployeeRows) {
+  if ((role === "Manager" || role === "SeniorManager") &&
+    hasSavedExistingEmployeeRows) {
     updates[requestActionSection(role)] = true;
   }
-  if (role === "Manager") {
+  if (role === "Manager" || role === "SeniorManager") {
     if (hasSavedPendingWorkerRows || hasSavedAdditionalWorkerRequests) {
       updates[newHireRequestActionSection(role)] = true;
     }
@@ -1690,7 +1791,7 @@ async function updateRequestActionedSectionFromOutput() {
       Object.values(row).some((value) => Boolean(tableFieldText(value))),
     );
   const role = readUserRole();
-  const updates = role === "Manager"
+  const updates = role === "Manager" || role === "SeniorManager"
     ? {
       [requestActionSection(role)]: hasEmployeeRows,
       [newHireRequestActionSection(role)]: hasAdditionalWorkerRows,
