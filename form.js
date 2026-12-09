@@ -120,13 +120,25 @@ const DATA_COMPONENTS = Object.freeze({
   role: { field: FIELD_IDS.request.role, ready: FIELD_IDS.request.role },
 });
 const TAB_DEFINITIONS = Object.freeze({
-  employeeRequests: { roles: ["HR", "Manager", "SeniorManager"], saveEnabled: true },
-  additionalWorkers: { roles: ["HR", "Manager", "SeniorManager"], saveEnabled: true },
+  employeeRequests: {
+    roles: ["HR", "Manager", "SeniorManager"],
+    saveEnabled: true,
+  },
+  additionalWorkers: {
+    roles: ["HR", "Manager", "SeniorManager"],
+    saveEnabled: true,
+  },
   approvals: { roles: ["SeniorManager"], saveEnabled: true },
   accommodationManagement: { roles: ["HR"], saveEnabled: true },
-  rollCallAccommodations: { roles: ["HR", "Manager", "SeniorManager"], saveEnabled: true },
+  rollCallAccommodations: {
+    roles: ["HR", "Manager", "SeniorManager"],
+    saveEnabled: true,
+  },
   flightEntry: { roles: ["HR"], saveEnabled: false },
-  accommodationOverview: { roles: ["HR", "Manager", "SeniorManager"], saveEnabled: false },
+  accommodationOverview: {
+    roles: ["HR", "Manager", "SeniorManager"],
+    saveEnabled: false,
+  },
 });
 
 function debounce(func, delay = 500) {
@@ -186,16 +198,21 @@ function toTabulatorData(input, tableName, filterBlankRows = false) {
       const fieldId = component.fieldId ?? component.settings.fieldId;
       const numericFieldId = Number(fieldId);
       const columnLabel = String(label ?? "");
-      const field = columnLabel || String(attributeName ?? "") ||
+      const field =
+        columnLabel ||
+        String(attributeName ?? "") ||
         `Unlabeled_${fieldId ?? "column"}`;
-      const type = String(componentType || component.componentType || "Unknown");
+      const type = String(
+        componentType || component.componentType || "Unknown",
+      );
       const descriptor = {
         label: columnLabel,
         attributeName: String(attributeName ?? ""),
         componentType: type,
-        fieldId: fieldId != null && Number.isInteger(numericFieldId)
-          ? numericFieldId
-          : null,
+        fieldId:
+          fieldId != null && Number.isInteger(numericFieldId)
+            ? numericFieldId
+            : null,
       };
       const descriptorKey = JSON.stringify(descriptor);
       if (!discoveredColumns.has(descriptorKey)) {
@@ -219,7 +236,9 @@ function toTabulatorData(input, tableName, filterBlankRows = false) {
     for (const component of components) {
       const { label, attributeName, fieldId } = component.settings;
       const componentFieldId = component.fieldId ?? fieldId;
-      const field = String(label ?? "") || String(attributeName ?? "") ||
+      const field =
+        String(label ?? "") ||
+        String(attributeName ?? "") ||
         `Unlabeled_${componentFieldId ?? "column"}`;
       row[field] = component.data ?? "";
     }
@@ -228,8 +247,8 @@ function toTabulatorData(input, tableName, filterBlankRows = false) {
   });
   const rows = filterBlankRows
     ? allRows.filter((row) =>
-      Object.values(row).some((value) => !isBlankTableValue(value)),
-    )
+        Object.values(row).some((value) => !isBlankTableValue(value)),
+      )
     : allRows;
 
   const columnMetadata = [...discoveredColumns.values()];
@@ -271,11 +290,18 @@ function isSubmitStatusTrue() {
   const fieldValue = LFForm.getFieldValues(SUBMIT_STATUS_FIELD);
   const value = Array.isArray(fieldValue) ? fieldValue[0] : fieldValue;
   if (value && typeof value === "object") {
-    return String(value.data ?? value.value ?? value.label ?? "")
-      .trim()
-      .toLowerCase() === "true";
+    return (
+      String(value.data ?? value.value ?? value.label ?? "")
+        .trim()
+        .toLowerCase() === "true"
+    );
   }
-  return value === true || String(value ?? "").trim().toLowerCase() === "true";
+  return (
+    value === true ||
+    String(value ?? "")
+      .trim()
+      .toLowerCase() === "true"
+  );
 }
 
 async function setSubmissionStatus(allowed) {
@@ -306,17 +332,23 @@ function verifyTabulatorSubmissionState() {
       } else if (event.data?.type === "employee-tabulator:submission-blocked") {
         finish({
           allowed: false,
-          message: String(event.data.message || "Save pending employee request changes before submitting."),
+          message: String(
+            event.data.message ||
+              "Save pending employee request changes before submitting.",
+          ),
         });
       }
     };
 
     window.addEventListener("message", handleMessage);
     timeoutId = window.setTimeout(() => {
-      console.error("[LF bridge] timed out checking employee request changes before submission");
+      console.error(
+        "[LF bridge] timed out checking employee request changes before submission",
+      );
       finish({
         allowed: false,
-        message: "Could not verify pending changes. Wait for the employee page to respond, then submit again.",
+        message:
+          "Could not verify pending changes. Wait for the employee page to respond, then submit again.",
       });
     }, 2000);
 
@@ -326,10 +358,14 @@ function verifyTabulatorSubmissionState() {
         TABULATOR_ORIGIN,
       );
     } catch (error) {
-      console.error("[LF bridge] could not check employee request changes before submission", error);
+      console.error(
+        "[LF bridge] could not check employee request changes before submission",
+        error,
+      );
       finish({
         allowed: false,
-        message: "Could not verify pending changes. Reload the employee page, then submit again.",
+        message:
+          "Could not verify pending changes. Reload the employee page, then submit again.",
       });
     }
   });
@@ -344,7 +380,8 @@ LFForm.onFormSubmission(async () => {
   }
   if (!submissionAllowed) {
     return {
-      error: "Employee request data has not finished saving. Wait for the save to complete before submitting.",
+      error:
+        "Employee request data has not finished saving. Wait for the save to complete before submitting.",
     };
   }
 
@@ -380,7 +417,9 @@ function readDoNotHireEmployeeNumbers() {
     table,
     FIELD_IDS.doNotHireList.employeeNumber,
     "Do Not Hire list",
-  ).map(tableFieldText).filter(Boolean);
+  )
+    .map(tableFieldText)
+    .filter(Boolean);
 }
 
 function tableFieldText(value) {
@@ -422,7 +461,12 @@ function readRollCallTable() {
   return toTabulatorData(rawValues, "rollCall");
 }
 
-function readTableColumnValues(tableData, fieldId, tableName, allowMissing = false) {
+function readTableColumnValues(
+  tableData,
+  fieldId,
+  tableName,
+  allowMissing = false,
+) {
   const column = tableData.columns.find(
     (candidate) => candidate.fieldId === fieldId,
   );
@@ -450,11 +494,12 @@ function readRollCallAccommodationUnitIds(allowMissingField = false) {
     allowMissingField,
   )
     .map(tableFieldText)
-    .filter((unitId, index, unitIds) =>
-      Boolean(unitId) &&
-      unitIds.findIndex((candidate) =>
-        normalizeUnitId(candidate) === normalizeUnitId(unitId),
-      ) === index,
+    .filter(
+      (unitId, index, unitIds) =>
+        Boolean(unitId) &&
+        unitIds.findIndex(
+          (candidate) => normalizeUnitId(candidate) === normalizeUnitId(unitId),
+        ) === index,
     );
 }
 
@@ -501,7 +546,10 @@ function readApprovalDecisions() {
     const employeeNumber = employeeNumbers[index];
     const status = statuses[index];
     if (!employeeNumber && !status) continue;
-    if (!employeeNumber || !["Approved", "Management Refusal"].includes(status)) {
+    if (
+      !employeeNumber ||
+      !["Approved", "Management Refusal"].includes(status)
+    ) {
       throw new Error(
         `Approval output row ${index + 1} must have an employee number and a valid decision status.`,
       );
@@ -554,15 +602,11 @@ function readSectionActionedChoices() {
   const rawValue = LFForm.getFieldValues({
     fieldId: FIELD_IDS.sectionsActioned,
   });
-  const value = rawValue && typeof rawValue === "object" &&
-      !Array.isArray(rawValue)
-    ? rawValue.value ?? rawValue.data ?? []
-    : rawValue;
-  const values = Array.isArray(value)
-    ? value
-    : value == null
-      ? []
-      : [value];
+  const value =
+    rawValue && typeof rawValue === "object" && !Array.isArray(rawValue)
+      ? (rawValue.value ?? rawValue.data ?? [])
+      : rawValue;
+  const values = Array.isArray(value) ? value : value == null ? [] : [value];
   return new Set(
     values
       .map(tableFieldText)
@@ -571,10 +615,11 @@ function readSectionActionedChoices() {
 }
 
 async function updateSectionsActioned(updates) {
-  const validUpdates = Object.entries(updates)
-    .filter(([section, checked]) =>
-      SECTION_ACTIONED_OPTIONS.includes(section) && typeof checked === "boolean",
-    );
+  const validUpdates = Object.entries(updates).filter(
+    ([section, checked]) =>
+      SECTION_ACTIONED_OPTIONS.includes(section) &&
+      typeof checked === "boolean",
+  );
   if (validUpdates.length === 0) return;
 
   const checkedSections = readSectionActionedChoices();
@@ -585,8 +630,8 @@ async function updateSectionsActioned(updates) {
   const value = SECTION_ACTIONED_OPTIONS.filter((section) =>
     checkedSections.has(section),
   );
-  const otherChoiceValue = SECTION_ACTIONED_OPTIONS.filter((section) =>
-    !checkedSections.has(section),
+  const otherChoiceValue = SECTION_ACTIONED_OPTIONS.filter(
+    (section) => !checkedSections.has(section),
   );
   await LFForm.setFieldValues(
     { fieldId: FIELD_IDS.sectionsActioned },
@@ -649,8 +694,8 @@ function buildAccommodationOverviewTabData() {
     true,
   );
   pendingRollCallAccommodations = rollCallUnitIds.map((unitId) => {
-    const index = unitIds.findIndex((value) =>
-      normalizeUnitId(value) === normalizeUnitId(unitId),
+    const index = unitIds.findIndex(
+      (value) => normalizeUnitId(value) === normalizeUnitId(unitId),
     );
     return {
       UnitID: unitId,
@@ -719,8 +764,9 @@ function pendingDataComponents() {
     role === "HR" || role === "Manager" || role === "SeniorManager"
       ? role
       : "Manager";
-  return requiredDataComponents(componentRole)
-    .filter(({ name }) => !receivedDataComponents.has(name));
+  return requiredDataComponents(componentRole).filter(
+    ({ name }) => !receivedDataComponents.has(name),
+  );
 }
 
 function markDataComponentReceived(name) {
@@ -752,9 +798,12 @@ function sendInitialDataPackage(force = false) {
   }
 
   if (missingComponents.length > 0) {
-    console.warn("[LF bridge] sending initial data package with missing components", {
-      missingComponents,
-    });
+    console.warn(
+      "[LF bridge] sending initial data package with missing components",
+      {
+        missingComponents,
+      },
+    );
   }
 
   const payload = buildInitialDataPackage(role);
@@ -783,8 +832,9 @@ function sendDataToTabulator() {
     );
   }
 
-  const missingComponents = requiredDataComponents(role)
-    .some(({ name }) => !receivedDataComponents.has(name));
+  const missingComponents = requiredDataComponents(role).some(
+    ({ name }) => !receivedDataComponents.has(name),
+  );
   if (missingComponents) return;
 
   if (initialDataSendDebounceTimer !== null) {
@@ -802,9 +852,9 @@ console.info("[LF bridge] required data components", {
   components: startupRole
     ? requiredDataComponents(startupRole)
     : {
-      HR: requiredDataComponents("HR"),
-      Manager: requiredDataComponents("Manager"),
-    },
+        HR: requiredDataComponents("HR"),
+        Manager: requiredDataComponents("Manager"),
+      },
 });
 if (startupRole) markDataComponentReceived("role");
 
@@ -832,8 +882,12 @@ function normalizeAdditionalWorkerRequest(request, index, schemaVersion) {
   const isLegacy = schemaVersion === 2;
   const worker = {
     Employee_Number: String(request.Employee_Number ?? "").trim(),
-    Worksite: String(request.Worksite ?? (isLegacy ? request.Farm : "") ?? "").trim(),
-    Role: String(request.Role ?? (isLegacy ? request.Position : "") ?? "").trim(),
+    Worksite: String(
+      request.Worksite ?? (isLegacy ? request.Farm : "") ?? "",
+    ).trim(),
+    Role: String(
+      request.Role ?? (isLegacy ? request.Position : "") ?? "",
+    ).trim(),
     WorkProgram: String(
       request.WorkProgram ?? (isLegacy ? request.Workprogram : "") ?? "",
     ).trim(),
@@ -852,7 +906,9 @@ function normalizeAdditionalWorkerRequest(request, index, schemaVersion) {
     !Number.isFinite(Number(worker.Employee_Number)) ||
     Number(worker.Employee_Number) >= 0
   ) {
-    throw new Error(`${requestLabel} is missing its temporary worker identifier.`);
+    throw new Error(
+      `${requestLabel} is missing its temporary worker identifier.`,
+    );
   }
 
   const legacyName = String(
@@ -864,8 +920,9 @@ function normalizeAdditionalWorkerRequest(request, index, schemaVersion) {
     );
   }
 
-  const missingFields = ["Worksite", "Role", "WorkProgram", "Rate"]
-    .filter((field) => !worker[field]);
+  const missingFields = ["Worksite", "Role", "WorkProgram", "Rate"].filter(
+    (field) => !worker[field],
+  );
   if (missingFields.length) {
     throw new Error(
       `${requestLabel} is missing required field(s): ${missingFields.join(", ")}.`,
@@ -905,7 +962,9 @@ function normalizeSaveRequest(
     const employeeNumber = String(request.Employee_Number ?? "").trim();
     const status = String(request.Status ?? "").trim();
     if (!employeeNumber) {
-      throw new Error(`Approval decision ${index + 1} requires an employee number.`);
+      throw new Error(
+        `Approval decision ${index + 1} requires an employee number.`,
+      );
     }
     if (!["Approved", "Management Refusal"].includes(status)) {
       throw new Error(
@@ -970,9 +1029,10 @@ function normalizeSaveRequest(
   ) {
     return {
       ...request,
-      Rate: returningEmployeeRatesByEmployee.get(
-        String(request.Employee_Number ?? "").trim(),
-      ) ?? "",
+      Rate:
+        returningEmployeeRatesByEmployee.get(
+          String(request.Employee_Number ?? "").trim(),
+        ) ?? "",
     };
   }
   return { ...request };
@@ -992,25 +1052,33 @@ function requestDateTime(value) {
 
 function hasEmployeeFlightData(request) {
   const dateTime = request.Flight_DateTime;
-  const hasDateTime = dateTime && typeof dateTime === "object"
-    ? Boolean(dateTime.dateStr || dateTime.timeStr)
-    : Boolean(String(dateTime ?? "").trim());
-  return hasDateTime || [
-    request.Flight_Number,
-    request.Flight_Carrier,
-    request.Flight_Origin,
-    request.Flight_Destination,
-  ].some((value) => Boolean(String(value ?? "").trim()));
+  const hasDateTime =
+    dateTime && typeof dateTime === "object"
+      ? Boolean(dateTime.dateStr || dateTime.timeStr)
+      : Boolean(String(dateTime ?? "").trim());
+  return (
+    hasDateTime ||
+    [
+      request.Flight_Number,
+      request.Flight_Carrier,
+      request.Flight_Origin,
+      request.Flight_Destination,
+    ].some((value) => Boolean(String(value ?? "").trim()))
+  );
 }
 
 function escapeHtml(value) {
-  return String(value ?? "").replace(/[&<>"']/g, (character) => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#39;",
-  })[character]);
+  return String(value ?? "").replace(
+    /[&<>"']/g,
+    (character) =>
+      ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;",
+      })[character],
+  );
 }
 
 function summaryDateTime(value) {
@@ -1020,7 +1088,10 @@ function summaryDateTime(value) {
   return [date, time].filter(Boolean).join(" ");
 }
 
-function buildSaveSummary(requests, rollCallAccommodations = pendingRollCallAccommodations) {
+function buildSaveSummary(
+  requests,
+  rollCallAccommodations = pendingRollCallAccommodations,
+) {
   const employeeSummaries = [];
   const specificNewHireSummaries = [];
   const approvalSummaries = [];
@@ -1036,12 +1107,11 @@ function buildSaveSummary(requests, rollCallAccommodations = pendingRollCallAcco
       continue;
     }
     const isNewHire = Number(employeeNumber) < 0;
-    const name = [
-      request.FirstName,
-      request.LastName,
-    ].map((part) => String(part ?? "").trim())
-      .filter(Boolean)
-      .join(" ") || String(request.FullName ?? "").trim();
+    const name =
+      [request.FirstName, request.LastName]
+        .map((part) => String(part ?? "").trim())
+        .filter(Boolean)
+        .join(" ") || String(request.FullName ?? "").trim();
     const phoneNumber = String(request.PhoneNumber ?? "").trim();
     const email = String(request.Email ?? "").trim();
     const worksite = requestTextOrDefault(
@@ -1060,13 +1130,14 @@ function buildSaveSummary(requests, rollCallAccommodations = pendingRollCallAcco
     const details = isNewHire
       ? [`Worksite: ${worksite}`]
       : [
-        `Status: ${requestTextOrDefault(request.Request_Status, "Cancel")}`,
-        `Worksite: ${worksite}`,
-      ];
+          `Status: ${requestTextOrDefault(request.Request_Status, "Cancel")}`,
+          `Worksite: ${worksite}`,
+        ];
 
     if (isNewHire) {
       if (request.Role) details.push(`Role: ${request.Role}`);
-      if (request.WorkProgram) details.push(`Work Program: ${request.WorkProgram}`);
+      if (request.WorkProgram)
+        details.push(`Work Program: ${request.WorkProgram}`);
       if (request.Rate) details.push(`Rate: ${request.Rate}`);
       if (request.Referrer) details.push(`Referrer: ${request.Referrer}`);
       if (phoneNumber) details.push(`Phone: ${phoneNumber}`);
@@ -1103,14 +1174,16 @@ function buildSaveSummary(requests, rollCallAccommodations = pendingRollCallAcco
     );
   }
 
-  const anonymousNewHireCount = [...anonymousNewHiresByWorksite.values()]
-    .reduce((total, count) => total + count, 0);
+  const anonymousNewHireCount = [
+    ...anonymousNewHiresByWorksite.values(),
+  ].reduce((total, count) => total + count, 0);
   const newHireCount = specificNewHireSummaries.length + anonymousNewHireCount;
-  const anonymousNewHireSummaries = [...anonymousNewHiresByWorksite.entries()]
-    .map(([worksite, count]) => {
-      const hireLabel = count === 1 ? "new hire" : "new hires";
-      return `<li>${count} ${hireLabel} requested for ${escapeHtml(worksite)}</li>`;
-    });
+  const anonymousNewHireSummaries = [
+    ...anonymousNewHiresByWorksite.entries(),
+  ].map(([worksite, count]) => {
+    const hireLabel = count === 1 ? "new hire" : "new hires";
+    return `<li>${count} ${hireLabel} requested for ${escapeHtml(worksite)}</li>`;
+  });
   const employeeSection = employeeSummaries.length
     ? `<h4>Employee requests</h4><ul>${employeeSummaries.join("")}</ul>`
     : "";
@@ -1124,15 +1197,18 @@ function buildSaveSummary(requests, rollCallAccommodations = pendingRollCallAcco
     ? `<h4>Unspecified New Worker Requests</h4><ul>${anonymousNewHireSummaries.join("")}</ul>`
     : "";
   const rollCallSection = rollCallAccommodations.length
-    ? `<h4>Email Roll Call</h4><p>The following accommodations will receive an email roll call:</p><ul>${rollCallAccommodations
-      .map((accommodation) => {
-        const unitId = requestTextOrDefault(accommodation.UnitID, "Unknown Unit ID");
-        const name = String(accommodation.Accommodation_Name ?? "").trim();
-        const property = String(accommodation.Property_Name ?? "").trim();
-        const details = [name, property].filter(Boolean).join(" — ");
-        return `<li><strong>${escapeHtml(unitId)}</strong>${details ? ` — ${escapeHtml(details)}` : ""}</li>`;
-      })
-      .join("")}</ul>`
+    ? `<h4>Email Roll Call</h4><p>You will be emailed a roll call for the following accommodations:</p><ul>${rollCallAccommodations
+        .map((accommodation) => {
+          const unitId = requestTextOrDefault(
+            accommodation.UnitID,
+            "Unknown Unit ID",
+          );
+          const name = String(accommodation.Accommodation_Name ?? "").trim();
+          const property = String(accommodation.Property_Name ?? "").trim();
+          const details = [name, property].filter(Boolean).join(" — ");
+          return `<li><strong>${escapeHtml(unitId)}</strong>${details ? ` — ${escapeHtml(details)}` : ""}</li>`;
+        })
+        .join("")}</ul>`
     : "";
 
   return `<h3>Review pending changes</h3><p>${employeeSummaries.length} employee request(s), ${newHireCount} new hire(s), and ${approvalSummaries.length} approval decision(s) are pending submission. Verify these details before submitting the form.</p>${employeeSection}${approvalSection}${specificNewHireSection}${anonymousNewHireSection}${rollCallSection}`;
@@ -1163,9 +1239,7 @@ function normalizeSaveComponents(message) {
     throw new Error("Cannot save requests without a recognized user role.");
   }
   const schemaVersion = message.schemaVersion ?? 2;
-  if (
-    !SUPPORTED_SAVE_SCHEMA_VERSIONS.includes(schemaVersion)
-  ) {
+  if (!SUPPORTED_SAVE_SCHEMA_VERSIONS.includes(schemaVersion)) {
     throw new Error(`Unsupported save schema version: ${schemaVersion}.`);
   }
 
@@ -1180,9 +1254,9 @@ function normalizeSaveComponents(message) {
     const pendingWorkerRequestsByEmployee = new Map(
       hasPendingWorkerChanges
         ? readPendingWorkerRequestRows().map((request) => [
-          String(request.Employee_Number ?? "").trim(),
-          request,
-        ])
+            String(request.Employee_Number ?? "").trim(),
+            request,
+          ])
         : [],
     );
     const hasReturningEmployeeDecisions =
@@ -1199,18 +1273,20 @@ function normalizeSaveComponents(message) {
     const returningEmployeeRatesByEmployee = new Map(
       hasReturningEmployeeDecisions
         ? readFlightRows().map((request) => [
-          String(request.Employee_Number ?? "").trim(),
-          request.Rate ?? "",
-        ])
+            String(request.Employee_Number ?? "").trim(),
+            request.Rate ?? "",
+          ])
         : [],
     );
     const allowedComponents = Object.entries(TAB_DEFINITIONS)
-      .filter(([, definition]) =>
-        definition.saveEnabled && definition.roles.includes(role),
+      .filter(
+        ([, definition]) =>
+          definition.saveEnabled && definition.roles.includes(role),
       )
       .map(([name]) => name);
-    const unknownComponents = Object.keys(message.changes)
-      .filter((name) => !allowedComponents.includes(name));
+    const unknownComponents = Object.keys(message.changes).filter(
+      (name) => !allowedComponents.includes(name),
+    );
     if (unknownComponents.length) {
       throw new Error(
         `Save contains unavailable component(s): ${unknownComponents.join(", ")}.`,
@@ -1220,14 +1296,25 @@ function normalizeSaveComponents(message) {
     const changes = {};
     for (const name of Object.keys(message.changes)) {
       const component = message.changes[name];
-      if (!component || typeof component !== "object" ||
-        !Array.isArray(component.requests)) {
-        throw new Error(`Save component "${name}" must contain a requests array.`);
+      if (
+        !component ||
+        typeof component !== "object" ||
+        !Array.isArray(component.requests)
+      ) {
+        throw new Error(
+          `Save component "${name}" must contain a requests array.`,
+        );
       }
       changes[name] = {
         requests: component.requests.map((request, index) => {
-          if (!request || typeof request !== "object" || Array.isArray(request)) {
-            throw new Error(`Save component "${name}" contains an invalid request.`);
+          if (
+            !request ||
+            typeof request !== "object" ||
+            Array.isArray(request)
+          ) {
+            throw new Error(
+              `Save component "${name}" contains an invalid request.`,
+            );
           }
           return normalizeSaveRequest(
             name,
@@ -1254,9 +1341,10 @@ function normalizeSaveComponents(message) {
       if (!request || typeof request !== "object" || Array.isArray(request)) {
         throw new Error("Legacy save contains an invalid request.");
       }
-      const component = Number(request.Employee_Number) < 0
-        ? "additionalWorkers"
-        : "employeeRequests";
+      const component =
+        Number(request.Employee_Number) < 0
+          ? "additionalWorkers"
+          : "employeeRequests";
       changes[component].requests.push(
         normalizeSaveRequest(
           component,
@@ -1272,7 +1360,9 @@ function normalizeSaveComponents(message) {
     return { role, changes };
   }
 
-  throw new Error("Save message must contain tab-keyed changes or legacy requests.");
+  throw new Error(
+    "Save message must contain tab-keyed changes or legacy requests.",
+  );
 }
 
 function getSaveOperation(operationId, changes) {
@@ -1280,7 +1370,9 @@ function getSaveOperation(operationId, changes) {
   const existing = completedSaveOperations.get(operationId);
   if (existing) {
     if (existing.fingerprint !== fingerprint) {
-      throw new Error("A save operation ID cannot be reused with different changes.");
+      throw new Error(
+        "A save operation ID cannot be reused with different changes.",
+      );
     }
     return existing;
   }
@@ -1303,10 +1395,7 @@ async function appendEmployeeRequestsToOutputTable(
 
   const firstIndex = readOutputEmployeeNumbers().length;
 
-  await LFForm.addRow(
-    { fieldId: FIELD_IDS.output.table },
-    requests.length,
-  );
+  await LFForm.addRow({ fieldId: FIELD_IDS.output.table }, requests.length);
 
   const fieldWrites = [];
   for (let offset = 0; offset < requests.length; offset++) {
@@ -1416,8 +1505,10 @@ async function appendEmployeeRequestsToOutputTable(
         String(request.Rate ?? ""),
       ),
     );
-    if (!skipNewHireFieldsForReturningEmployees ||
-      Number(request.Employee_Number) < 0) {
+    if (
+      !skipNewHireFieldsForReturningEmployees ||
+      Number(request.Employee_Number) < 0
+    ) {
       fieldWrites.push(
         setOutputFieldValue(
           "newHireName",
@@ -1438,15 +1529,18 @@ async function appendEmployeeRequestsToOutputTable(
   }
 
   const writeResults = await Promise.allSettled(fieldWrites);
-  const failedWrite = writeResults.find((result) => result.status === "rejected");
+  const failedWrite = writeResults.find(
+    (result) => result.status === "rejected",
+  );
   if (failedWrite) {
     const rollbackFailures = [];
-    for (let index = firstIndex + requests.length - 1; index >= firstIndex; index--) {
+    for (
+      let index = firstIndex + requests.length - 1;
+      index >= firstIndex;
+      index--
+    ) {
       try {
-        await LFForm.deleteRow(
-          { fieldId: FIELD_IDS.output.table },
-          index,
-        );
+        await LFForm.deleteRow({ fieldId: FIELD_IDS.output.table }, index);
       } catch (error) {
         rollbackFailures.push({ index, error });
       }
@@ -1472,9 +1566,9 @@ function allocateTempEmployeeNumbers(outputRows, count) {
   const existingNumbers = new Set();
   let nextNumber = 1;
   for (const row of outputRows) {
-    const tempEmployeeNumberEntry = Object.entries(row).find(([name]) =>
-      name.replace(/[^a-z0-9]/gi, "").toLowerCase() ===
-        "tempemployeenumber",
+    const tempEmployeeNumberEntry = Object.entries(row).find(
+      ([name]) =>
+        name.replace(/[^a-z0-9]/gi, "").toLowerCase() === "tempemployeenumber",
     );
     const value = String(tempEmployeeNumberEntry?.[1] ?? "").trim();
     if (!value) continue;
@@ -1507,7 +1601,10 @@ function allocateTempEmployeeNumbers(outputRows, count) {
   return identifiers;
 }
 
-async function appendAdditionalWorkerRequestsToOutputTable(requests, trackForRemoval = true) {
+async function appendAdditionalWorkerRequestsToOutputTable(
+  requests,
+  trackForRemoval = true,
+) {
   if (requests.length === 0) return 0;
 
   const outputRows = readAdditionalWorkerOutputTable().rows;
@@ -1526,30 +1623,70 @@ async function appendAdditionalWorkerRequestsToOutputTable(requests, trackForRem
     const request = requests[offset];
     const index = firstIndex + offset;
     for (const [fieldName, fieldId, value] of [
-      ["worksite", FIELD_IDS.additionalWorkerOutput.columns.worksite, request.Worksite],
+      [
+        "worksite",
+        FIELD_IDS.additionalWorkerOutput.columns.worksite,
+        request.Worksite,
+      ],
       ["role", FIELD_IDS.additionalWorkerOutput.columns.role, request.Role],
-      ["workProgram", FIELD_IDS.additionalWorkerOutput.columns.workProgram, request.WorkProgram],
+      [
+        "workProgram",
+        FIELD_IDS.additionalWorkerOutput.columns.workProgram,
+        request.WorkProgram,
+      ],
       ["rate", FIELD_IDS.additionalWorkerOutput.columns.rate, request.Rate],
-      ["firstName", FIELD_IDS.additionalWorkerOutput.columns.firstName, request.FirstName],
-      ["lastName", FIELD_IDS.additionalWorkerOutput.columns.lastName, request.LastName],
-      ["tempEmployeeNumber", FIELD_IDS.additionalWorkerOutput.columns.tempEmployeeNumber, tempEmployeeNumbers[offset]],
-      ["status", FIELD_IDS.additionalWorkerOutput.columns.status, requestTextOrDefault(request.Status, "Pending")],
-      ["referrer", FIELD_IDS.additionalWorkerOutput.columns.referrer, request.Referrer],
-      ["phoneNumber", FIELD_IDS.additionalWorkerOutput.columns.phoneNumber, request.PhoneNumber],
+      [
+        "firstName",
+        FIELD_IDS.additionalWorkerOutput.columns.firstName,
+        request.FirstName,
+      ],
+      [
+        "lastName",
+        FIELD_IDS.additionalWorkerOutput.columns.lastName,
+        request.LastName,
+      ],
+      [
+        "tempEmployeeNumber",
+        FIELD_IDS.additionalWorkerOutput.columns.tempEmployeeNumber,
+        tempEmployeeNumbers[offset],
+      ],
+      [
+        "status",
+        FIELD_IDS.additionalWorkerOutput.columns.status,
+        requestTextOrDefault(request.Status, "Pending"),
+      ],
+      [
+        "referrer",
+        FIELD_IDS.additionalWorkerOutput.columns.referrer,
+        request.Referrer,
+      ],
+      [
+        "phoneNumber",
+        FIELD_IDS.additionalWorkerOutput.columns.phoneNumber,
+        request.PhoneNumber,
+      ],
       ["email", FIELD_IDS.additionalWorkerOutput.columns.email, request.Email],
-      ["gender", FIELD_IDS.additionalWorkerOutput.columns.gender, request.Gender],
+      [
+        "gender",
+        FIELD_IDS.additionalWorkerOutput.columns.gender,
+        request.Gender,
+      ],
     ]) {
-      fieldWrites.push(
-        setOutputFieldValue(fieldName, fieldId, index, value),
-      );
+      fieldWrites.push(setOutputFieldValue(fieldName, fieldId, index, value));
     }
   }
 
   const writeResults = await Promise.allSettled(fieldWrites);
-  const failedWrite = writeResults.find((result) => result.status === "rejected");
+  const failedWrite = writeResults.find(
+    (result) => result.status === "rejected",
+  );
   if (failedWrite) {
     const rollbackFailures = [];
-    for (let index = firstIndex + requests.length - 1; index >= firstIndex; index--) {
+    for (
+      let index = firstIndex + requests.length - 1;
+      index >= firstIndex;
+      index--
+    ) {
       try {
         await LFForm.deleteRow(
           { fieldId: FIELD_IDS.additionalWorkerOutput.table },
@@ -1560,11 +1697,14 @@ async function appendAdditionalWorkerRequestsToOutputTable(requests, trackForRem
       }
     }
     if (rollbackFailures.length) {
-      console.error("[LF bridge] failed to roll back incomplete additional-worker rows", {
-        firstIndex,
-        rowCount: requests.length,
-        rollbackFailures,
-      });
+      console.error(
+        "[LF bridge] failed to roll back incomplete additional-worker rows",
+        {
+          firstIndex,
+          rowCount: requests.length,
+          rollbackFailures,
+        },
+      );
       throw new AggregateError(
         [failedWrite.reason, ...rollbackFailures.map(({ error }) => error)],
         "Additional-worker writes failed and incomplete rows could not be fully removed.",
@@ -1593,7 +1733,9 @@ function normalizeRollCallRequests(requests) {
       throw new Error("Roll call selections require a Unit ID.");
     }
     if (seenUnitIds.has(normalizedUnitId)) {
-      throw new Error("Roll call selections cannot contain duplicate Unit IDs.");
+      throw new Error(
+        "Roll call selections cannot contain duplicate Unit IDs.",
+      );
     }
     seenUnitIds.add(normalizedUnitId);
     return { ...request, UnitID: unitId };
@@ -1602,7 +1744,9 @@ function normalizeRollCallRequests(requests) {
 
 async function synchronizeRollCallAccommodationRows(requests) {
   const desired = normalizeRollCallRequests(requests);
-  const desiredUnitIds = new Set(desired.map((request) => normalizeUnitId(request.UnitID)));
+  const desiredUnitIds = new Set(
+    desired.map((request) => normalizeUnitId(request.UnitID)),
+  );
   const existingValues = readTableColumnValues(
     readRollCallTable(),
     FIELD_IDS.rollCall.unitId,
@@ -1612,8 +1756,11 @@ async function synchronizeRollCallAccommodationRows(requests) {
   const indicesToDelete = [];
   for (let index = 0; index < existingValues.length; index++) {
     const normalizedUnitId = normalizeUnitId(existingValues[index]);
-    if (normalizedUnitId && desiredUnitIds.has(normalizedUnitId) &&
-      !retainedUnitIds.has(normalizedUnitId)) {
+    if (
+      normalizedUnitId &&
+      desiredUnitIds.has(normalizedUnitId) &&
+      !retainedUnitIds.has(normalizedUnitId)
+    ) {
       retainedUnitIds.add(normalizedUnitId);
     } else {
       indicesToDelete.push(index);
@@ -1638,27 +1785,31 @@ async function synchronizeRollCallAccommodationRows(requests) {
       ),
     );
     const writeResults = await Promise.allSettled(fieldWrites);
-    const failedWrite = writeResults.find((result) => result.status === "rejected");
+    const failedWrite = writeResults.find(
+      (result) => result.status === "rejected",
+    );
     if (failedWrite) {
       const rollbackFailures = [];
-      for (let index = firstAddedIndex + rowsToAdd.length - 1;
+      for (
+        let index = firstAddedIndex + rowsToAdd.length - 1;
         index >= firstAddedIndex;
-        index--) {
+        index--
+      ) {
         try {
-          await LFForm.deleteRow(
-            { fieldId: FIELD_IDS.rollCall.table },
-            index,
-          );
+          await LFForm.deleteRow({ fieldId: FIELD_IDS.rollCall.table }, index);
         } catch (error) {
           rollbackFailures.push({ index, error });
         }
       }
       if (rollbackFailures.length) {
-        console.error("[LF bridge] failed to roll back incomplete roll call rows", {
-          firstAddedIndex,
-          rowCount: rowsToAdd.length,
-          rollbackFailures,
-        });
+        console.error(
+          "[LF bridge] failed to roll back incomplete roll call rows",
+          {
+            firstAddedIndex,
+            rowCount: rowsToAdd.length,
+            rollbackFailures,
+          },
+        );
         throw new AggregateError(
           [failedWrite.reason, ...rollbackFailures.map(({ error }) => error)],
           "Roll call writes failed and incomplete rows could not be fully removed.",
@@ -1669,10 +1820,7 @@ async function synchronizeRollCallAccommodationRows(requests) {
   }
 
   for (const index of indicesToDelete.sort((left, right) => right - left)) {
-    await LFForm.deleteRow(
-      { fieldId: FIELD_IDS.rollCall.table },
-      index,
-    );
+    await LFForm.deleteRow({ fieldId: FIELD_IDS.rollCall.table }, index);
   }
 
   return {
@@ -1711,13 +1859,19 @@ async function writeApprovalDecisionsToOutputTable(requests) {
   for (const request of requests) {
     const employeeNumber = String(request.Employee_Number ?? "").trim();
     if (seenEmployees.has(employeeNumber)) {
-      throw new Error(`Approval save contains duplicate employee number ${employeeNumber}.`);
+      throw new Error(
+        `Approval save contains duplicate employee number ${employeeNumber}.`,
+      );
     }
     seenEmployees.add(employeeNumber);
     const existingIndices = existingRowsByEmployee.get(employeeNumber);
     if (existingIndices?.length) {
       for (const index of existingIndices) {
-        rowsToUpdate.push({ index, previousStatus: tableFieldText(statuses[index]), request });
+        rowsToUpdate.push({
+          index,
+          previousStatus: tableFieldText(statuses[index]),
+          request,
+        });
       }
     } else {
       rowsToAdd.push(request);
@@ -1759,7 +1913,9 @@ async function writeApprovalDecisionsToOutputTable(requests) {
   }
 
   const writeResults = await Promise.allSettled(fieldWrites);
-  const failedWrite = writeResults.find((result) => result.status === "rejected");
+  const failedWrite = writeResults.find(
+    (result) => result.status === "rejected",
+  );
   if (failedWrite) {
     const rollbackFailures = [];
     const statusRollbackResults = await Promise.allSettled(
@@ -1780,9 +1936,11 @@ async function writeApprovalDecisionsToOutputTable(requests) {
         });
       }
     });
-    for (let index = firstAddedIndex + rowsToAdd.length - 1;
+    for (
+      let index = firstAddedIndex + rowsToAdd.length - 1;
       index >= firstAddedIndex;
-      index--) {
+      index--
+    ) {
       try {
         await LFForm.deleteRow(
           { fieldId: FIELD_IDS.approvalsOutput.table },
@@ -1793,11 +1951,14 @@ async function writeApprovalDecisionsToOutputTable(requests) {
       }
     }
     if (rollbackFailures.length) {
-      console.error("[LF bridge] failed to roll back incomplete approval decisions", {
-        firstAddedIndex,
-        rowCount: rowsToAdd.length,
-        rollbackFailures,
-      });
+      console.error(
+        "[LF bridge] failed to roll back incomplete approval decisions",
+        {
+          firstAddedIndex,
+          rowCount: rowsToAdd.length,
+          rollbackFailures,
+        },
+      );
       throw new AggregateError(
         [failedWrite.reason, ...rollbackFailures.map(({ error }) => error)],
         "Approval writes failed and incomplete changes could not be fully rolled back.",
@@ -1814,9 +1975,12 @@ async function writeSaveComponents(changes, operation, role) {
   const discardedComponents = [];
   for (const [component, data] of Object.entries(changes)) {
     if (operation.completedComponents.has(component)) {
-      componentResults[component] = operation.completedComponents.get(component);
+      componentResults[component] =
+        operation.completedComponents.get(component);
       if (component === "rollCallAccommodations") {
-        pendingRollCallAccommodations = normalizeRollCallRequests(data.requests);
+        pendingRollCallAccommodations = normalizeRollCallRequests(
+          data.requests,
+        );
       }
       if (component === "accommodationManagement" && data.requests.length > 0) {
         discardedComponents.push(component);
@@ -1825,14 +1989,17 @@ async function writeSaveComponents(changes, operation, role) {
     }
 
     if (component === "approvals") {
-      const rowsSaved = await writeApprovalDecisionsToOutputTable(data.requests);
+      const rowsSaved = await writeApprovalDecisionsToOutputTable(
+        data.requests,
+      );
       operation.completedComponents.set(component, rowsSaved);
       componentResults[component] = rowsSaved;
       const savedEmployeeNumbers = new Set(
         data.requests.map((request) => String(request.Employee_Number)),
       );
       pendingReviewRequests = pendingReviewRequests.filter(
-        (request) => request.__approval !== true ||
+        (request) =>
+          request.__approval !== true ||
           !savedEmployeeNumbers.has(String(request.Employee_Number)),
       );
       pendingReviewRequests = pendingReviewRequests.concat(
@@ -1852,7 +2019,9 @@ async function writeSaveComponents(changes, operation, role) {
       const employeeRequests = data.requests.filter(
         (request) => Number(request.Employee_Number) >= 0,
       );
-      const pendingFlightRequests = pendingRequests.filter(hasEmployeeFlightData);
+      const pendingFlightRequests = pendingRequests.filter(
+        hasEmployeeFlightData,
+      );
       const employeeRowsKey = "employeeRequests:employees";
       const pendingFlightRowsKey = "employeeRequests:pendingFlights";
       const pendingRowsKey = "employeeRequests:pendingWorkers";
@@ -1919,16 +2088,20 @@ async function writeSaveComponents(changes, operation, role) {
       operation.completedComponents.set(component, 0);
       componentResults[component] = 0;
       if (data.requests.length > 0) discardedComponents.push(component);
-      console.info("[LF bridge] accommodation changes received but not persisted", {
-        component,
-        rowsDiscarded: data.requests.length,
-      });
+      console.info(
+        "[LF bridge] accommodation changes received but not persisted",
+        {
+          component,
+          rowsDiscarded: data.requests.length,
+        },
+      );
       continue;
     }
 
-    const rowsSaved = component === "additionalWorkers"
-      ? await appendAdditionalWorkerRequestsToOutputTable(data.requests)
-      : 0;
+    const rowsSaved =
+      component === "additionalWorkers"
+        ? await appendAdditionalWorkerRequestsToOutputTable(data.requests)
+        : 0;
     if (rowsSaved > 0) {
       operation.completedComponents.set(component, rowsSaved);
     }
@@ -1940,20 +2113,27 @@ async function writeSaveComponents(changes, operation, role) {
         rowsSaved,
       });
     } else {
-      console.info("[LF bridge] save component has no rows to write", { component });
+      console.info("[LF bridge] save component has no rows to write", {
+        component,
+      });
     }
   }
   return { components: componentResults, discardedComponents };
 }
 
 async function removeTemporaryWorkerRows(employeeNumbers) {
-  const requestedNumbers = [...new Set(
-    employeeNumbers.map((value) => String(value).trim()),
-  )];
-  if (requestedNumbers.some(
-    (value) => !value || !Number.isFinite(Number(value)) || Number(value) >= 0,
-  )) {
-    throw new Error("Temporary worker removals require negative employee numbers.");
+  const requestedNumbers = [
+    ...new Set(employeeNumbers.map((value) => String(value).trim())),
+  ];
+  if (
+    requestedNumbers.some(
+      (value) =>
+        !value || !Number.isFinite(Number(value)) || Number(value) >= 0,
+    )
+  ) {
+    throw new Error(
+      "Temporary worker removals require negative employee numbers.",
+    );
   }
 
   const requestedSet = new Set(requestedNumbers);
@@ -1961,7 +2141,9 @@ async function removeTemporaryWorkerRows(employeeNumbers) {
     (value) => !additionalWorkerOutputRowIndices.has(value),
   );
   if (missingNumbers.length) {
-    throw new Error(`Could not find saved worker row(s): ${missingNumbers.join(", ")}.`);
+    throw new Error(
+      `Could not find saved worker row(s): ${missingNumbers.join(", ")}.`,
+    );
   }
 
   const indicesToDelete = requestedNumbers
@@ -1979,9 +2161,9 @@ async function removeTemporaryWorkerRows(employeeNumbers) {
       additionalWorkerOutputRowIndices.delete(employeeNumber);
       continue;
     }
-    const deletedBeforeRow = indicesToDelete
-      .filter((deletedIndex) => deletedIndex < rowIndex)
-      .length;
+    const deletedBeforeRow = indicesToDelete.filter(
+      (deletedIndex) => deletedIndex < rowIndex,
+    ).length;
     if (deletedBeforeRow > 0) {
       additionalWorkerOutputRowIndices.set(
         employeeNumber,
@@ -1991,7 +2173,8 @@ async function removeTemporaryWorkerRows(employeeNumbers) {
   }
 
   pendingReviewRequests = pendingReviewRequests.filter(
-    (request) => !requestedSet.has(String(request.Employee_Number ?? "").trim()),
+    (request) =>
+      !requestedSet.has(String(request.Employee_Number ?? "").trim()),
   );
   return requestedNumbers.length;
 }
@@ -1999,29 +2182,42 @@ async function removeTemporaryWorkerRows(employeeNumbers) {
 function requestActionSection(role) {
   if (role === "Manager" || role === "SeniorManager") return "Rehire";
   if (role === "HR") return "Flight";
-  throw new Error("Cannot action request workflows without a recognized user role.");
+  throw new Error(
+    "Cannot action request workflows without a recognized user role.",
+  );
 }
 
 function newHireRequestActionSection(role) {
-  if (role === "Manager" || role === "SeniorManager") return "ManagerHireRequest";
+  if (role === "Manager" || role === "SeniorManager")
+    return "ManagerHireRequest";
   if (role === "HR") return "Flight";
-  throw new Error("Cannot action new-hire requests without a recognized user role.");
+  throw new Error(
+    "Cannot action new-hire requests without a recognized user role.",
+  );
 }
 
-async function updateActionedSectionsAfterSave(role, changes, componentResults) {
+async function updateActionedSectionsAfterSave(
+  role,
+  changes,
+  componentResults,
+) {
   const updates = {};
   const employeeRequests = changes.employeeRequests?.requests ?? [];
   const hasSavedEmployeeRequests = (componentResults.employeeRequests ?? 0) > 0;
-  const hasSavedExistingEmployeeRows = hasSavedEmployeeRequests &&
+  const hasSavedExistingEmployeeRows =
+    hasSavedEmployeeRequests &&
     employeeRequests.some((request) => Number(request.Employee_Number) >= 0);
-  const hasSavedPendingWorkerRows = hasSavedEmployeeRequests &&
+  const hasSavedPendingWorkerRows =
+    hasSavedEmployeeRequests &&
     employeeRequests.some((request) => Number(request.Employee_Number) < 0);
   const hasSavedAdditionalWorkerRequests =
     (componentResults.additionalWorkers ?? 0) > 0;
   const hasSavedApprovalDecisions = (componentResults.approvals ?? 0) > 0;
 
-  if ((role === "Manager" || role === "SeniorManager") &&
-    hasSavedExistingEmployeeRows) {
+  if (
+    (role === "Manager" || role === "SeniorManager") &&
+    hasSavedExistingEmployeeRows
+  ) {
     updates[requestActionSection(role)] = true;
   }
   if (role === "SeniorManager" && hasSavedApprovalDecisions) {
@@ -2047,23 +2243,24 @@ async function updateRequestActionedSectionFromOutput() {
   const outputEmployeeNumbers = readOutputEmployeeNumbers()
     .map(tableFieldText)
     .filter(Boolean);
-  const hasEmployeeRows = outputEmployeeNumbers
-    .some((value) => Number.isFinite(Number(value)) && Number(value) >= 0);
+  const hasEmployeeRows = outputEmployeeNumbers.some(
+    (value) => Number.isFinite(Number(value)) && Number(value) >= 0,
+  );
   const hasAnyEmployeeOutputRows = outputEmployeeNumbers.length > 0;
-  const hasAdditionalWorkerRows = readAdditionalWorkerOutputTable().rows
-    .some((row) =>
-      Object.values(row).some((value) => Boolean(tableFieldText(value))),
-    );
+  const hasAdditionalWorkerRows = readAdditionalWorkerOutputTable().rows.some(
+    (row) => Object.values(row).some((value) => Boolean(tableFieldText(value))),
+  );
   const role = readUserRole();
-  const updates = role === "Manager" || role === "SeniorManager"
-    ? {
-      [requestActionSection(role)]: hasEmployeeRows,
-      [newHireRequestActionSection(role)]: hasAdditionalWorkerRows,
-    }
-    : {
-      [requestActionSection(role)]:
-        hasAnyEmployeeOutputRows || hasAdditionalWorkerRows,
-    };
+  const updates =
+    role === "Manager" || role === "SeniorManager"
+      ? {
+          [requestActionSection(role)]: hasEmployeeRows,
+          [newHireRequestActionSection(role)]: hasAdditionalWorkerRows,
+        }
+      : {
+          [requestActionSection(role)]:
+            hasAnyEmployeeOutputRows || hasAdditionalWorkerRows,
+        };
   await updateSectionsActioned(updates);
 }
 
@@ -2078,7 +2275,9 @@ window.addEventListener("message", (event) => {
 
   const report = event.data.report;
   if (!report || typeof report !== "object") {
-    console.error("[LF bridge] received an invalid table schema report from the app");
+    console.error(
+      "[LF bridge] received an invalid table schema report from the app",
+    );
     return;
   }
   if (report.metadataMissing) {
@@ -2089,7 +2288,10 @@ window.addEventListener("message", (event) => {
       ? report.unverifiedTables
       : [];
     if (mismatches.length > 0) {
-      console.warn("[LF bridge] app reported table column mismatches", mismatches);
+      console.warn(
+        "[LF bridge] app reported table column mismatches",
+        mismatches,
+      );
     } else {
       console.info("[LF bridge] app table column check passed");
     }
@@ -2124,11 +2326,12 @@ window.addEventListener("message", (event) => {
 });
 
 window.addEventListener("message", async (event) => {
-  const isSaveRequest = event.data?.type === "employee-request:save" &&
+  const isSaveRequest =
+    event.data?.type === "employee-request:save" &&
     (Array.isArray(event.data.requests) ||
       (event.data.changes && typeof event.data.changes === "object"));
-  const isWorkerRemoval = event.data?.type ===
-    "employee-request:remove-temporary-workers" &&
+  const isWorkerRemoval =
+    event.data?.type === "employee-request:remove-temporary-workers" &&
     Array.isArray(event.data.employeeNumbers);
   if (
     event.origin !== TABULATOR_ORIGIN ||
@@ -2160,14 +2363,12 @@ window.addEventListener("message", async (event) => {
     let normalizedSave = null;
     if (!isWorkerRemoval) {
       normalizedSave = normalizeSaveComponents(event.data);
-      saveOperationId = typeof event.data.operationId === "string" &&
-          event.data.operationId.trim()
-        ? event.data.operationId.trim()
-        : `legacy-${Date.now()}-${++legacySaveSequence}`;
-      saveOperation = getSaveOperation(
-        saveOperationId,
-        normalizedSave.changes,
-      );
+      saveOperationId =
+        typeof event.data.operationId === "string" &&
+        event.data.operationId.trim()
+          ? event.data.operationId.trim()
+          : `legacy-${Date.now()}-${++legacySaveSequence}`;
+      saveOperation = getSaveOperation(saveOperationId, normalizedSave.changes);
       console.info("[LF bridge] save bundle received", {
         operationId: saveOperationId,
         components: Object.keys(normalizedSave.changes),
@@ -2179,9 +2380,13 @@ window.addEventListener("message", async (event) => {
       }
     }
 
-    const hasPersistableRequests = Object.entries(normalizedSave?.changes ?? {})
-      .some(([component, data]) => component === "rollCallAccommodations" ||
-        (component !== "accommodationManagement" && data.requests.length > 0));
+    const hasPersistableRequests = Object.entries(
+      normalizedSave?.changes ?? {},
+    ).some(
+      ([component, data]) =>
+        component === "rollCallAccommodations" ||
+        (component !== "accommodationManagement" && data.requests.length > 0),
+    );
     if (!isWorkerRemoval && !hasPersistableRequests) {
       const { components, discardedComponents } = await writeSaveComponents(
         normalizedSave.changes,
@@ -2221,18 +2426,21 @@ window.addEventListener("message", async (event) => {
       return;
     }
 
-    const { components: componentResults, discardedComponents } = await writeSaveComponents(
-      normalizedSave.changes,
-      saveOperation,
-      normalizedSave.role,
-    );
+    const { components: componentResults, discardedComponents } =
+      await writeSaveComponents(
+        normalizedSave.changes,
+        saveOperation,
+        normalizedSave.role,
+      );
     await updateActionedSectionsAfterSave(
       normalizedSave.role,
       normalizedSave.changes,
       componentResults,
     );
-    const rowsSaved = Object.values(componentResults)
-      .reduce((total, componentRows) => total + componentRows, 0);
+    const rowsSaved = Object.values(componentResults).reduce(
+      (total, componentRows) => total + componentRows,
+      0,
+    );
     await writeSaveSummary(buildSaveSummary(pendingReviewRequests));
     await setSubmissionStatus(true);
     submissionBlocked = false;
