@@ -71,8 +71,16 @@ function isCellEditable(
   rowData: EmployeeRow,
   field: string,
   columnEditable: boolean,
+  userName: string,
 ): boolean {
   if (!columnEditable) return false
+  if (
+    role === 'Manager' &&
+    (!userName.trim() ||
+      String(rowData.Requester ?? '').trim() !== userName.trim())
+  ) {
+    return false
+  }
   const requestStatus = String(rowData.Request_Status ?? '').trim()
   const isBooked = isBookedRequestStatus(requestStatus)
   const isFlightDefinitionField = (FLIGHT_DEFINITION_FIELDS as readonly string[]).includes(field)
@@ -81,6 +89,9 @@ function isCellEditable(
   }
   if (field === 'Request_Status') {
     return allowedRequestStatusTransitions(role, requestStatus).length > 0
+  }
+  if (role === 'HR' && field === 'Gender') {
+    return Number(rowData.Employee_Number) < 0
   }
   if (role === 'HR' && field === 'Flight_Number') {
     return isBooked
@@ -101,6 +112,7 @@ function isCellEditable(
 function updateEditableCellStyles(
   row: RowComponent,
   role: UserRole | null,
+  userName: string,
   saving = false,
 ) {
   const rowData = row.getData() as EmployeeRow
@@ -108,7 +120,13 @@ function updateEditableCellStyles(
     const columnEditable = cell.getColumn().getDefinition().editable !== false
     cell.getElement().classList.toggle(
       'is-editable',
-      !saving && isCellEditable(role, rowData, String(cell.getField()), columnEditable),
+      !saving && isCellEditable(
+        role,
+        rowData,
+        String(cell.getField()),
+        columnEditable,
+        userName,
+      ),
     )
   }
 }
@@ -320,15 +338,56 @@ function requestColumns(
       },
       { title: 'Flight time', field: 'Flight_Time', minWidth: 70, widthGrow: 0.6, editor: 'time' },
     ]
+    : [
+      {
+        title: 'Origin',
+        field: 'Flight_Origin',
+        minWidth: 110,
+        widthGrow: 1,
+        editable: false,
+      },
+      {
+        title: 'Destination',
+        field: 'Flight_Destination',
+        minWidth: 140,
+        widthGrow: 1.3,
+        editable: false,
+      },
+      {
+        title: 'Flight date',
+        field: 'Flight_Date',
+        minWidth: 100,
+        widthGrow: 0.9,
+        editable: false,
+      },
+      {
+        title: 'Flight time',
+        field: 'Flight_Time',
+        minWidth: 80,
+        widthGrow: 0.7,
+        editable: false,
+      },
+    ]
+
+  const employeeInfoColumns: ColumnDefinition[] = role === 'HR'
+    ? [
+      { title: 'Birthdate', field: 'Birthdate', minWidth: 100, widthGrow: 0.8, editable: false },
+      {
+        title: 'Gender',
+        field: 'Gender',
+        minWidth: 70,
+        widthGrow: 0.5,
+        editor: 'list',
+        editorParams: { values: ['M', 'F'], clearable: false },
+      },
+    ]
     : []
 
   return [
     { title: 'Employee number', field: 'Employee_Number', minWidth: 90, widthGrow: 0.7, editable: false },
     { title: 'Full name', field: 'FullName', minWidth: 180, widthGrow: 1.6, editable: false },
     { title: 'Work Program', field: 'Workprogram', minWidth: 125, widthGrow: 1.1, editable: false },
-    ...(role === 'HR'
-      ? [{ title: 'Birthdate', field: 'Birthdate', minWidth: 100, widthGrow: 0.8, editable: false }]
-      : []),
+    ...employeeInfoColumns,
     {
       title: 'Status',
       field: 'Status',

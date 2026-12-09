@@ -395,7 +395,7 @@ function App() {
       setRollCallUnitIds(initialRollCallUnitIds)
 
       role.current = receivedRole
-      userName.current = String(initData.userName ?? '')
+      userName.current = String(initData.userName ?? '').trim()
       setCurrentWorkerRequests(receivedCurrentWorkerRequests)
       setUserRole(receivedRole)
       setActiveTab((currentTab) =>
@@ -472,6 +472,7 @@ function App() {
           cell.getRow().getData() as EmployeeRow,
           cell.getField(),
           column.editable !== false,
+          userName.current,
         )
       },
       headerFilter: column.headerFilter ?? 'input',
@@ -489,7 +490,12 @@ function App() {
       reactiveData: false,
       columnDefaults: { vertAlign: 'middle', tooltip: true },
       rowFormatter: (row) =>
-        updateEditableCellStyles(row, role.current, savingRef.current),
+        updateEditableCellStyles(
+          row,
+          role.current,
+          userName.current,
+          savingRef.current,
+        ),
     })
 
     grid.on('cellEdited', (cell: CellComponent) => {
@@ -546,7 +552,11 @@ function App() {
       trackUpdate(rowData)
     })
     grid.on('cellEdited', (cell: CellComponent) => {
-      updateEditableCellStyles(cell.getRow(), role.current)
+      updateEditableCellStyles(
+        cell.getRow(),
+        role.current,
+        userName.current,
+      )
     })
     grid.on('rowAdded', () => setRowCount(grid.getDataCount()))
     grid.on('rowDeleted', () => setRowCount(grid.getDataCount()))

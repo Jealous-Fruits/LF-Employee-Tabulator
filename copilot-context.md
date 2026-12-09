@@ -61,16 +61,16 @@ Main repository surfaces:
 
 Runtime data is message payload data, not a browser database or persisted application store.
 
-- **Employee row:** employee number, full name, work program, optional HR birthdate, current status, request status, farm, preferred arrival/departure, and active flight fields.
+- **Employee row:** employee number, full name, work program, optional HR birthdate and Gender, current status, request status, farm, preferred arrival/departure, and active flight fields.
 - **Flight row:** employee number plus flight number, carrier, origin, destination, combined LF DateTime, and request/farm/arrival values.
 - **Temporary worker:** session-local row ID and negative employee number; Worksite, Role, Work Program, Rate, optional paired First Name/Last Name, Referrer, optional phone/email, and saved state.
 - **Current worker request:** row read from the pending requests table at root `160` (ready trigger `170`, Status field `175`, Requester field `177`), keyed by its unique negative `EmployeeNumber`. The bridge derives `FullName` in `LastName, FirstName` format and includes it in the initialization package to match main employee rows. HR's Employee Requests view displays Requester, Referrer, and Rate for these rows; other employee rows leave those values blank.
-- **Additional-worker output:** table root `151`; Worksite `152`, Role `153`, Rate `154`, First Name `155`, Referrer `156`, Phone Number `157`, Email `158`, Work Program `159`, Last Name `163`, Status `174`, and TempEmployeeNumber `176`. New requests are initialized as `Pending`; existing request Status values are preserved when saved. Each appended row receives a `T{integer}` identifier, allocated uniquely against existing table values.
+- **Additional-worker output:** table root `151`; Worksite `152`, Role `153`, Rate `154`, First Name `155`, Referrer `156`, Phone Number `157`, Email `158`, Work Program `159`, Last Name `163`, Status `174`, TempEmployeeNumber `176`, and Gender `179`. New requests are initialized as `Pending`; existing request Status values are preserved when saved. HR can set Gender to `M` or `F` on negative-ID request rows; existing employee Gender from PII field `178` is read-only. Each appended row receives a `T{integer}` identifier, allocated uniquely against existing table values.
 - **Accommodation record:** unit ID, property/accommodation name, type, address, status, ownership, rental dates, units, rooms, and approved capacity.
 - **Save bundle:** schema v3 `employee-request:save` with `operationId` and component requests for employee requests, additional workers, roll-call accommodations, and optional accommodation-management changes. The bridge accepts v2 for legacy compatibility, but requires current additional-worker fields and validation.
 - **Local bookkeeping:** dirty row snapshots, original flight snapshots, save operation state, retry operation/fingerprint, and review-summary state live in React refs/state or form-script memory.
 - **Form table package:** `form.js` reads the Worksite table at root field 111 and listens for changes on field 112. It sends init schema v3 raw table rows keyed by Laserfiche labels and `tableColumns` metadata (`label`, `attributeName`, `componentType`, `fieldId`, and row count). Initial package reads filter records only when every column is blank; output-table reads keep blank rows so appends use correct table indices. The app also accepts legacy v2 packages during rollout. It maps labels to canonical row fields and checks the received columns against its configured contracts. Empty tables are reported as unverifiable, not as missing every column.
-- **User identity:** the bridge reads User Name from field `171` into initialization data. The app keeps it for future filtering; it is not currently used to filter requests.
+- **User identity:** the bridge reads User Name from field `171` into initialization data. Manager edits are allowed only when the nonblank row `Requester` exactly matches this value after trimming whitespace; all nonmatching or unidentified rows remain read-only.
 
 Only the Laserfiche form persists data. The page does not use browser storage or a backend. A reload loses unsaved and temporary-worker state and the in-memory review summary.
 
@@ -84,8 +84,8 @@ Only the Laserfiche form persists data. The page does not use browser storage or
 
 2. **Role-based employee edit**
    - Manager and HR transitions are centralized in `src/process/requestStatus.ts`; the current matrix is in `src/process/request-status-matrix.md`.
-   - The employee-request grid uses role-specific columns over shared rows: Managers see hiring/request fields without Birthdate or flight columns; HR also sees Requester, Referrer, Rate, Birthdate, and flight fields. HR column headers wrap and the widths prioritize long names/destinations over compact numeric/date values.
-   - Managers edit eligible farm/preferred-date fields.
+   - The employee-request grid uses role-specific columns over shared rows: Managers see hiring/request fields and read-only flight origin, destination, date, and time, without Birthdate, Gender, flight number, or carrier; HR also sees Requester, Referrer, Rate, Birthdate, Gender, flight number, and carrier. Gender is joined by employee number from PII field `178`; only negative-ID requests are editable, with `M`/`F` choices. HR column headers wrap and widths prioritize long names/destinations over compact numeric/date values.
+   - Managers edit eligible request-status, farm, and preferred-date fields only when the row's Requester matches the current User Name from field `171`.
    - HR edits flight fields only for appropriate booked states.
    - Flight edits sharing a flight number can update matching displayed rows.
    - Selecting a known future flight fills its definition; manually entering a new flight clears it for entry.
@@ -99,7 +99,7 @@ Only the Laserfiche form persists data. The page does not use browser storage or
 
 4. **Save and retry**
    - `Save all changes` validates and combines pending components into one schema-v3 bundle.
-   - `form.js` writes nonnegative employee requests and negative-ID flight details to table `71`; negative-ID worker details and new additional-worker requests go to table `151`. It records completed writes and returns success/error/partial information.
+   - `form.js` writes nonnegative employee requests and negative-ID flight details to table `71`; negative-ID worker details and new additional-worker requests go to table `151`, including HR-edited Gender in field `179`. It records completed writes and returns success/error/partial information.
    - Manager employee requests mark `Rehire`; manager new-worker requests mark `ManagerHireRequest`. HR request saves mark `Flight`. These flags are independently recalculated after saved worker rows are removed.
    - The same bundle fingerprint reuses its operation ID so retries avoid duplicate writes.
    - Failed or partial operations retain unsaved data and surface completed-component counts.

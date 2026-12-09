@@ -27,6 +27,7 @@ function flightSnapshot(row: EmployeeRow): string {
 const REQUEST_FIELDS = [
   'Employee_Number',
   'FullName',
+  'Gender',
   'Status',
   'Request_Status',
   'Farm',
@@ -98,6 +99,7 @@ function buildRequestRows(
       ),
       Workprogram: String(employee.Workprogram ?? ''),
       Birthdate: dateForGrid(employee.Birthdate),
+      Gender: String(employee.Gender ?? ''),
       Status: String(employee.Status ?? employee.status ?? ''),
       Request_Status: requestStatus,
       Farm: String(
@@ -131,6 +133,7 @@ function toRequestPayload(row: RequestRow): Record<string, unknown> {
   return {
     Employee_Number: row.Employee_Number,
     FullName: row.FullName,
+    Gender: row.Gender ?? '',
     Workprogram: row.Workprogram ?? '',
     Worksite: isPendingWorker ? row.Farm : row.Worksite ?? row.Farm,
     ...(isPendingWorker
@@ -255,6 +258,14 @@ function buildEmployeeRequestsInitData(data: Record<string, unknown>) {
       ])
       .filter(([employeeNumber]) => Boolean(employeeNumber)),
   )
+  const gendersByEmployee = new Map<string, string>(
+    employeePiiRows
+      .map((row): [string, string] => [
+        String(row.Employee_Number ?? '').trim(),
+        String(row.Gender ?? ''),
+      ])
+      .filter(([employeeNumber]) => Boolean(employeeNumber)),
+  )
   const employees = Array.isArray(employeeRows)
     ? employeeRows.map((employee) => {
       const employeeNumber = String(employee.Employee_Number ?? '').trim()
@@ -266,6 +277,8 @@ function buildEmployeeRequestsInitData(data: Record<string, unknown>) {
           ? {
             Birthdate: birthdatesByEmployee.get(employeeNumber) ??
               employee.Birthdate ?? '',
+            Gender: gendersByEmployee.get(employeeNumber) ??
+              String(employee.Gender ?? ''),
           }
           : {}),
       }
@@ -280,6 +293,7 @@ function buildEmployeeRequestsInitData(data: Record<string, unknown>) {
         FullName: request.FullName,
         Workprogram: request.WorkProgram,
         Birthdate: '',
+        Gender: '',
         Status: '',
         Request_Status: 'Requested',
         Farm: request.Worksite,

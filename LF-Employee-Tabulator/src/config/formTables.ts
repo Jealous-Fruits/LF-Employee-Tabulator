@@ -31,6 +31,7 @@ const FORM_TABLE_SCHEMAS = {
     columns: [
       { field: 'Employee_Number', labels: ['EmployeeNumber'] },
       { field: 'Birthdate', labels: ['BirthDate'] },
+      { field: 'Gender' },
     ],
     roles: ['HR'],
   },

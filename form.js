@@ -57,6 +57,7 @@ const FIELD_IDS = Object.freeze({
       phoneNumber: 157,
       email: 158,
       tempEmployeeNumber: 176,
+      gender: 179,
     },
   },
 });
@@ -777,6 +778,7 @@ function normalizeAdditionalWorkerRequest(request, index, schemaVersion) {
     Referrer: String(request.Referrer ?? "").trim(),
     PhoneNumber: String(request.PhoneNumber ?? "").trim(),
     Email: String(request.Email ?? "").trim(),
+    Gender: String(request.Gender ?? "").trim(),
   };
   const requestLabel = `Additional worker request ${index + 1}`;
   if (
@@ -802,6 +804,9 @@ function normalizeAdditionalWorkerRequest(request, index, schemaVersion) {
     throw new Error(
       `${requestLabel} is missing required field(s): ${missingFields.join(", ")}.`,
     );
+  }
+  if (worker.Gender && !["M", "F"].includes(worker.Gender)) {
+    throw new Error(`${requestLabel} Gender must be "M" or "F".`);
   }
   const hasFirstName = Boolean(worker.FirstName);
   const hasLastName = Boolean(worker.LastName);
@@ -1324,6 +1329,7 @@ async function appendAdditionalWorkerRequestsToOutputTable(requests, trackForRem
       ["referrer", FIELD_IDS.additionalWorkerOutput.columns.referrer, request.Referrer],
       ["phoneNumber", FIELD_IDS.additionalWorkerOutput.columns.phoneNumber, request.PhoneNumber],
       ["email", FIELD_IDS.additionalWorkerOutput.columns.email, request.Email],
+      ["gender", FIELD_IDS.additionalWorkerOutput.columns.gender, request.Gender],
     ]) {
       fieldWrites.push(
         setOutputFieldValue(fieldName, fieldId, index, value),
