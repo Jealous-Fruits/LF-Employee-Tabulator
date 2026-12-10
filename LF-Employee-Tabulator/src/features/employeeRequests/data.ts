@@ -82,7 +82,7 @@ function buildRequestRows(
     const employeeFlights = flightsByEmployee.get(employeeNumber) ?? []
     const request = employeeFlights.find((flight) =>
       flight.Request_Status || flight.Farm || flight.Requested_Arrival ||
-      flight.Requester || flight.Rate,
+      flight.Requester || flight.Rate || flight.Role,
     ) ?? employee
     const requester = String(request.Requester ?? employee.Requester ?? '')
     const isCurrentUserRequest = Boolean(userName.trim()) &&
@@ -117,6 +117,7 @@ function buildRequestRows(
           [employee.FirstName, employee.LastName].filter(Boolean).join(' '),
       ),
       Requester: requester,
+      Role: String(request.Role ?? employee.Role ?? ''),
       Rate: rate,
       Workprogram: String(employee.Workprogram ?? ''),
       Birthdate: dateForGrid(employee.Birthdate),

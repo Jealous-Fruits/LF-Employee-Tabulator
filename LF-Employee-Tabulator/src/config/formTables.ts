@@ -62,6 +62,7 @@ const FORM_TABLE_SCHEMAS = {
       { field: 'Request_Status', labels: ['RequestStatus'] },
       { field: 'Farm' },
       { field: 'Requested_Arrival', labels: ['RequestedArrival'] },
+      { field: 'Role', optional: true },
       { field: 'Requester', optional: true },
       { field: 'Rate', optional: true },
     ],

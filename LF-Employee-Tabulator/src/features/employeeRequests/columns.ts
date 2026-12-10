@@ -84,7 +84,7 @@ function isCellEditable(
   const isManagerReturningRequest = isManagerRole(role) &&
     !isAdditionalWorkerRequest &&
     requestStatus === 'Requested' &&
-    field === 'Rate'
+    (field === 'Rate' || field === 'Role')
   const canStartReturningEmployeeRequest =
     isManagerRole(role) &&
     field === 'Request_Status' &&
@@ -342,6 +342,12 @@ function requestColumns(
         minWidth: 140,
         widthGrow: 1.4,
         editable: false,
+      },
+      {
+        title: 'Role',
+        field: 'Role',
+        minWidth: 105,
+        widthGrow: 0.9,
       },
       {
         title: 'Rate',

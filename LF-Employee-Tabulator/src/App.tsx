@@ -665,11 +665,20 @@ function App() {
       String(row.Requester ?? '').trim() === userName.current.trim() &&
       !String(row.Rate ?? '').trim(),
     )
-    if (missingRehireRates.length) {
+    const missingRehireRoles = changedRows.filter((row) =>
+      isManagerRole(role.current) &&
+      Number(row.Employee_Number) >= 0 &&
+      String(row.Request_Status ?? '').trim() === 'Requested' &&
+      String(row.Requester ?? '').trim() === userName.current.trim() &&
+      !String(row.Role ?? '').trim(),
+    )
+    if (missingRehireRates.length || missingRehireRoles.length) {
+      const missingDetails = [
+        ...missingRehireRates.map((row) => `${row.Employee_Number}: Rate`),
+        ...missingRehireRoles.map((row) => `${row.Employee_Number}: Role`),
+      ]
       setSaveNotice(
-        `Enter a Rate before saving returning-employee requests: ${missingRehireRates
-          .map((row) => String(row.Employee_Number))
-          .join(', ')}.`,
+        `Complete required fields before saving returning-employee requests: ${missingDetails.join(', ')}.`,
       )
       return
     }

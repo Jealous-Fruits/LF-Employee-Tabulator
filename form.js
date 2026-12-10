@@ -41,6 +41,7 @@ const FIELD_IDS = Object.freeze({
       destination: 115,
       flightDateTime: 116,
       rate: 182,
+      role: 188,
     },
   },
   approvalsOutput: {
@@ -1012,12 +1013,16 @@ function normalizeSaveRequest(
     component === "employeeRequests" &&
     (role === "Manager" || role === "SeniorManager") &&
     Number(request.Employee_Number) >= 0 &&
-    String(request.Request_Status ?? "").trim() === "Requested" &&
-    !String(request.Rate ?? "").trim()
+    String(request.Request_Status ?? "").trim() === "Requested"
   ) {
-    throw new Error(
-      `Returning-employee request ${String(request.Employee_Number)} requires a Rate.`,
+    const missingFields = ["Role", "Rate"].filter(
+      (field) => !String(request[field] ?? "").trim(),
     );
+    if (missingFields.length) {
+      throw new Error(
+        `Returning-employee request ${String(request.Employee_Number)} requires ${missingFields.join(" and ")}.`,
+      );
+    }
   }
   if (
     component === "employeeRequests" &&
@@ -1505,6 +1510,19 @@ async function appendEmployeeRequestsToOutputTable(
         String(request.Rate ?? ""),
       ),
     );
+    if (
+      skipNewHireFieldsForReturningEmployees &&
+      Number(request.Employee_Number) >= 0
+    ) {
+      fieldWrites.push(
+        setOutputFieldValue(
+          "role",
+          FIELD_IDS.output.columns.role,
+          index,
+          String(request.Role ?? ""),
+        ),
+      );
+    }
     if (
       !skipNewHireFieldsForReturningEmployees ||
       Number(request.Employee_Number) < 0
