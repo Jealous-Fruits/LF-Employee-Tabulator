@@ -147,10 +147,7 @@
 
 #employee-requests-panel,
 #additional-workers-panel,
-#flight-entry-panel,
-#accommodation-overview-panel,
-#worker-accommodation-panel,
-#accommodation-management-panel {
+#flight-entry-panel {
   height: 100%;
   min-height: 0;
   display: flex;
@@ -190,12 +187,6 @@
   outline: 2px solid var(--coral);
   outline-offset: 2px;
 }
-.accommodation-editor input:focus-visible,
-.accommodation-editor select:focus-visible {
-  outline: 2px solid var(--coral);
-  outline-offset: 2px;
-}
-
 .table-toolbar {
   min-height: 56px;
   flex: 0 0 56px;
@@ -444,138 +435,6 @@
   box-sizing: border-box;
 }
 
-.accommodation-placeholder {
-  min-height: 0;
-  flex: 1 1 0;
-  overflow: auto;
-  padding: 14px 18px;
-  box-sizing: border-box;
-}
-
-.accommodation-placeholder-note {
-  display: grid;
-  gap: 5px;
-  max-width: 620px;
-  border: 1px solid var(--line);
-  padding: 16px;
-  background: #f8faf8;
-  color: var(--ink);
-  font-size: 12px;
-}
-
-.accommodation-placeholder-note span {
-  color: var(--muted);
-}
-
-.accommodation-management-panel {
-  min-height: 0;
-  flex: 1 1 0;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  overflow: auto;
-  padding: 14px 18px;
-  box-sizing: border-box;
-}
-
-.accommodation-management-panel > .worker-request-intro,
-.accommodation-management-panel > .form-error {
-  margin: 0;
-}
-
-.accommodation-editor {
-  display: grid;
-  gap: 13px;
-  border: 1px solid var(--line);
-  padding: 15px;
-  background: #fbfcfb;
-}
-
-.accommodation-editor h3,
-.accommodation-change-queue h3,
-.accommodation-existing-heading {
-  margin: 0;
-  color: var(--ink);
-  font-size: 13px;
-}
-
-.accommodation-editor-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(150px, 1fr));
-  gap: 12px;
-}
-
-.accommodation-editor-grid label {
-  display: grid;
-  align-content: start;
-  gap: 6px;
-  color: var(--ink);
-  font-size: 11px;
-  font-weight: 650;
-}
-
-.accommodation-editor-grid input,
-.accommodation-editor-grid select {
-  width: 100%;
-  min-height: 35px;
-  border: 1px solid #d5ded8;
-  border-radius: 2px;
-  padding: 0 8px;
-  box-sizing: border-box;
-  background: #fff;
-  color: var(--ink);
-  font: inherit;
-  font-size: 12px;
-}
-
-.accommodation-editor-wide {
-  grid-column: 1 / -1;
-}
-
-.accommodation-editor-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 9px;
-}
-
-.accommodation-change-queue {
-  display: grid;
-  gap: 8px;
-  border-bottom: 1px solid var(--line);
-  padding-bottom: 12px;
-}
-
-.accommodation-change-queue ul {
-  display: grid;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.accommodation-change-queue li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  border: 1px solid #e8ece8;
-  padding: 7px 10px;
-  color: var(--ink);
-  font-size: 11px;
-}
-
-.accommodation-change-queue .worker-empty {
-  margin: 0;
-}
-
-.accommodation-existing-heading {
-  margin-top: 2px;
-}
-
-.accommodation-management-panel .accommodation-table th {
-  position: static;
-}
-
 .flight-csv-upload {
   display: grid;
   gap: 7px;
@@ -620,10 +479,6 @@
   border-collapse: collapse;
   font-size: 12px;
   white-space: pre-wrap;
-}
-
-.accommodation-table {
-  min-width: 1280px;
 }
 
 .flight-csv-table th,
@@ -955,14 +810,6 @@
 
   .loading-components {
     grid-template-columns: 1fr;
-  }
-
-  .accommodation-editor-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .accommodation-editor-wide {
-    grid-column: auto;
   }
 
   .worker-list {

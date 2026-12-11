@@ -53,8 +53,6 @@ export type SaveComponentKey =
   | 'employeeRequests'
   | 'additionalWorkers'
   | 'approvals'
-  | 'accommodationManagement'
-  | 'rollCallAccommodations'
 
 export type SaveComponent = { requests: Record<string, unknown>[] }
 export type SaveChanges = Partial<Record<SaveComponentKey, SaveComponent>>
@@ -72,9 +70,6 @@ export type PageTab =
   | 'additional-workers'
   | 'approvals'
   | 'flight-entry'
-  | 'accommodation-overview'
-  | 'worker-accommodation'
-  | 'accommodation-management'
 
 export type TabDefinition = {
   id: PageTab
@@ -83,7 +78,6 @@ export type TabDefinition = {
   description: string
   roles: readonly UserRole[]
   saveComponent?: SaveComponentKey
-  category?: 'accommodation'
 }
 
 export type PendingOperation =
@@ -93,35 +87,10 @@ export type PendingOperation =
     employeeRows: RequestRow[]
     workerRowIds: string[]
     approvalDecisionSnapshots: Record<string, ApprovalDecision>
-    accommodationChanges: PendingAccommodationChange[]
-    rollCallUnitIds: string[] | null
   }
   | { kind: 'remove-worker'; workerRowId: string }
 
 export type ParsedFlightCsv = {
   headers: string[]
   rows: string[][]
-}
-
-export type AccommodationRecord = Record<string, unknown>
-
-export type AccommodationDraft = {
-  UnitID: string
-  Property_Name: string
-  Accommodation_Name: string
-  Type: string
-  Address: string
-  Status: string
-  Ownership: string
-  Rental_Start: string
-  Rental_End: string
-  Units: string
-  Rooms: string
-  Approved_Capacity: string
-}
-
-export type PendingAccommodationChange = {
-  id: string
-  action: 'create' | 'update'
-  values: AccommodationDraft
 }

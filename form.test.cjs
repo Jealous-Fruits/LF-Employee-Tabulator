@@ -248,4 +248,10 @@ test("loading progress adds HR-only data and reports received components", () =>
     after.components.find(({ name }) => name === "employeeTable").label,
     "Employees",
   );
+  assert.equal(
+    after.components.some(({ name }) =>
+      String(name).toLowerCase().includes("accommodation")
+    ),
+    false,
+  );
 });

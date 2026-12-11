@@ -67,27 +67,6 @@ const FORM_TABLE_SCHEMAS = {
       { field: 'Rate', optional: true },
     ],
   },
-  accommodations: {
-    name: 'accommodation table',
-    columns: [
-      { field: 'UnitID' },
-      { field: 'Property_Name', labels: ['PropertyName'] },
-      { field: 'Accommodation_Name', labels: ['AccommodationName'] },
-      { field: 'Type' },
-      { field: 'Address' },
-      { field: 'Status' },
-      { field: 'Ownership' },
-      { field: 'Rental_Start', labels: ['RentalStart'] },
-      { field: 'Rental_End', labels: ['RentalEnd'] },
-      { field: 'Units' },
-      { field: 'Rooms' },
-      { field: 'Approved_Capacity', labels: ['ApprovedCapacity'] },
-    ],
-  },
-  rollCall: {
-    name: 'roll-call accommodation table',
-    columns: [{ field: 'UnitID' }],
-  },
   worksites: {
     name: 'worksites table',
     columns: [

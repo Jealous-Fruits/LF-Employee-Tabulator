@@ -1,21 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import type { FormEvent } from 'react'
 import { TabulatorFull as Tabulator } from 'tabulator-tables'
 import type { CellComponent, ColumnDefinition, RowComponent } from 'tabulator-tables'
 import { isBookedRequestStatus, isManagerRole } from './process/requestStatus'
 import type { UserRole } from './process/requestStatus'
 import { buildVisibleTabs, TAB_DEFINITIONS } from './config/tabs'
 import { compareFormTableColumns } from './config/formTables'
-import {
-  ACCOMMODATION_OWNERSHIP_OPTIONS,
-  ACCOMMODATION_STATUS_OPTIONS,
-  accommodationDraft,
-  accommodationValue,
-  isRecord,
-  normalizeUnitId,
-  unitIdSelectionChanged,
-  unitIdSelectionDifferenceCount,
-} from './features/accommodations/model'
 import {
   additionalWorkerValidationErrors,
   MAX_WORKERS_PER_ADD,
@@ -46,17 +35,11 @@ import { EmployeeRequestsPanel } from './features/employeeRequests/EmployeeReque
 import { ApprovalsPanel } from './features/approvals/ApprovalsPanel'
 import { AdditionalWorkersPanel } from './features/additionalWorkers/AdditionalWorkersPanel'
 import { FlightEntryPanel } from './features/flightEntry/FlightEntryPanel'
-import { AccommodationOverviewPanel } from './features/accommodations/AccommodationOverviewPanel'
-import { AccommodationManagementPanel } from './features/accommodations/AccommodationManagementPanel'
-import { AccommodationPlaceholderPanel } from './features/accommodations/AccommodationPlaceholderPanel'
 import type {
-  AccommodationDraft,
-  AccommodationRecord,
   ApprovalDecision,
   CurrentWorkerRequest,
   EmployeeRow,
   PageTab,
-  PendingAccommodationChange,
   PendingOperation,
   RequestChangeSet,
   RequestRow,
@@ -101,14 +84,6 @@ function App() {
   const [columns, setColumns] = useState<ColumnDefinition[]>([])
   const [rows, setRows] = useState<EmployeeRow[]>([])
   const [worksites, setWorksites] = useState<string[]>([])
-  const [accommodations, setAccommodations] = useState<AccommodationRecord[] | null>(null)
-  const [accommodationDataError, setAccommodationDataError] = useState('')
-  const [rollCallUnitIds, setRollCallUnitIds] = useState<string[]>([])
-  const [originalRollCallUnitIds, setOriginalRollCallUnitIds] = useState<string[]>([])
-  const [accommodationChanges, setAccommodationChanges] = useState<PendingAccommodationChange[]>([])
-  const [accommodationFormDraft, setAccommodationFormDraft] = useState<AccommodationDraft | null>(null)
-  const [editingAccommodationUnitId, setEditingAccommodationUnitId] = useState<string | null>(null)
-  const [accommodationFormError, setAccommodationFormError] = useState('')
   const [activeTab, setActiveTab] = useState<PageTab>('employee-requests')
   const [userRole, setUserRole] = useState<UserRole | null>(null)
   const [temporaryWorkers, setTemporaryWorkers] = useState<TemporaryWorkerRow[]>([])
@@ -253,28 +228,12 @@ function App() {
             savedWorkerIds.has(worker.__lfRowId) ? { ...worker, Saved: true } : worker,
           ),
         )
-        if (operation.rollCallUnitIds) {
-          setOriginalRollCallUnitIds(operation.rollCallUnitIds)
-        }
-        if (operation.accommodationChanges.length) {
-          setAccommodationChanges((current) =>
-            current.filter((change) =>
-              !operation.accommodationChanges.some((saved) => saved.id === change.id),
-            ),
-          )
-        }
         pendingOperation.current = null
         retrySave.current = null
         setChangeCount(updatedRows.current.size)
         const rowsSaved = Number(data.rowsSaved ?? 0)
         if (rowsSaved > 0) setFormChangesAwaitingSubmission(true)
-        const accommodationDiscarded = Array.isArray(data.discardedComponents) &&
-          data.discardedComponents.includes('accommodationManagement')
-        setSaveNotice(accommodationDiscarded
-          ? rowsSaved > 0
-            ? 'Employee requests were saved to the Laserfiche form. Accommodation changes were transmitted but discarded and were not saved. Submit the form to finalize the employee requests.'
-            : 'Accommodation changes were transmitted to the form but intentionally discarded; they were not saved.'
-          : 'Saved to the Laserfiche form, not submitted. Submit the form to finalize these changes.')
+        setSaveNotice('Saved to the Laserfiche form, not submitted. Submit the form to finalize these changes.')
         return
       }
 
@@ -415,33 +374,6 @@ function App() {
         setMessage('Employee data must include employees, worksites, and flights.')
         return
       }
-
-      const accommodationValues = initData.accommodations
-      if (accommodationValues === undefined) {
-        setAccommodations(null)
-        setAccommodationDataError('The form did not include accommodation data.')
-      } else if (!Array.isArray(accommodationValues) ||
-        accommodationValues.some((accommodation) => !isRecord(accommodation))) {
-        console.error('[Employee Tabulator] accommodation data has an invalid shape')
-        setAccommodations(null)
-        setAccommodationDataError('Accommodation data could not be read from the form package.')
-      } else {
-        setAccommodations(accommodationValues)
-        setAccommodationDataError('')
-      }
-
-      const initialRollCallUnitIds = Array.isArray(initData.rollCallUnitIds)
-        ? initData.rollCallUnitIds
-          .map((unitId) => accommodationValue(unitId).trim())
-          .filter((unitId, index, unitIds) =>
-            Boolean(unitId) &&
-            unitIds.findIndex((candidate) =>
-              normalizeUnitId(candidate) === normalizeUnitId(unitId),
-            ) === index,
-          )
-        : []
-      setOriginalRollCallUnitIds(initialRollCallUnitIds)
-      setRollCallUnitIds(initialRollCallUnitIds)
 
       role.current = receivedRole
       userName.current = String(initData.userName ?? '').trim()
@@ -732,40 +664,17 @@ function App() {
       return
     }
     const workerRowIds = unsavedWorkers.map((worker) => worker.__lfRowId)
-    const rollCallSelectionChanged = unitIdSelectionChanged(
-      rollCallUnitIds,
-      originalRollCallUnitIds,
-    )
-    const rollCallAccommodations = rollCallSelectionChanged
-      ? rollCallUnitIds.map((unitId) => {
-        const accommodation = accommodations?.find((record) =>
-          normalizeUnitId(accommodationValue(record.UnitID)) === normalizeUnitId(unitId),
-        )
-        return {
-          UnitID: accommodation ? accommodationValue(accommodation.UnitID) : unitId,
-          Accommodation_Name: accommodation
-            ? accommodationValue(accommodation.Accommodation_Name)
-            : '',
-          Property_Name: accommodation
-            ? accommodationValue(accommodation.Property_Name)
-            : '',
-        }
-      })
-      : null
     const changes = buildTabSaveChanges(
       role.current,
       changedRows as RequestRow[],
       unsavedWorkers,
-      accommodationChanges,
-      rollCallAccommodations,
       changedApprovalDecisions.map(({ Employee_Number, Status }) => ({
         Employee_Number,
         Status,
       })),
     )
     const requests = Object.values(changes).flatMap((component) => component.requests)
-    const hasRollCallChange = Boolean(changes.rollCallAccommodations)
-    if (requests.length === 0 && !hasRollCallChange) return
+    if (requests.length === 0) return
 
     const fingerprint = JSON.stringify(changes)
     const operationId = retrySave.current?.fingerprint === fingerprint
@@ -793,8 +702,6 @@ function App() {
       approvalDecisionSnapshots: Object.fromEntries(
         changedApprovalDecisions.map(({ rowId, Status }) => [rowId, Status]),
       ),
-      accommodationChanges: role.current === 'HR' ? accommodationChanges : [],
-      rollCallUnitIds: rollCallSelectionChanged ? [...rollCallUnitIds] : null,
     }
     updatedRows.current.clear()
     setChangeCount(0)
@@ -860,116 +767,6 @@ function App() {
     setSaveNotice('')
   }
 
-  function beginAccommodationCreate() {
-    setEditingAccommodationUnitId(null)
-    setAccommodationFormDraft(accommodationDraft())
-    setAccommodationFormError('')
-    setSaveNotice('')
-  }
-
-  function beginAccommodationEdit(record: AccommodationRecord) {
-    const unitId = accommodationValue(record.UnitID).trim()
-    if (!unitId) {
-      setSaveNotice('This accommodation has no Unit ID and cannot be edited.')
-      return
-    }
-    setEditingAccommodationUnitId(unitId)
-    setAccommodationFormDraft(accommodationDraft(record))
-    setAccommodationFormError('')
-    setSaveNotice('')
-  }
-
-  function closeAccommodationEditor() {
-    setAccommodationFormDraft(null)
-    setEditingAccommodationUnitId(null)
-    setAccommodationFormError('')
-  }
-
-  function saveAccommodationDraft(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!accommodationFormDraft || !accommodations || role.current !== 'HR' || savingRef.current) {
-      return
-    }
-
-    const values = {
-      ...accommodationFormDraft,
-      UnitID: editingAccommodationUnitId ?? accommodationFormDraft.UnitID.trim(),
-    }
-    const unitIdKey = normalizeUnitId(values.UnitID)
-    if (!unitIdKey) {
-      setAccommodationFormError('Unit ID is required.')
-      return
-    }
-    if (!ACCOMMODATION_STATUS_OPTIONS.includes(values.Status)) {
-      setAccommodationFormError('Choose Active or Inactive for Status.')
-      return
-    }
-    if (!ACCOMMODATION_OWNERSHIP_OPTIONS.includes(values.Ownership)) {
-      setAccommodationFormError('Choose a valid Ownership value.')
-      return
-    }
-    const accommodationTypes = new Set(
-      accommodations
-        .map((record) => accommodationValue(record.Type).trim())
-        .filter(Boolean),
-    )
-    if (values.Type && !accommodationTypes.has(values.Type)) {
-      setAccommodationFormError('Choose a Type from the existing accommodation values.')
-      return
-    }
-    const requiredCounts = [values.Units, values.Rooms, values.Approved_Capacity]
-    if (requiredCounts.some((value) =>
-      !value.trim() || !Number.isSafeInteger(Number(value)) || Number(value) < 0,
-    )) {
-      setAccommodationFormError('Units, Rooms, and Approved Capacity must be non-negative whole numbers.')
-      return
-    }
-
-    const isDuplicateRecord = accommodations.some((record) => {
-      const existingUnitId = normalizeUnitId(accommodationValue(record.UnitID))
-      return existingUnitId === unitIdKey &&
-        existingUnitId !== normalizeUnitId(editingAccommodationUnitId ?? '')
-    })
-    const isDuplicatePendingCreate = accommodationChanges.some((change) =>
-      change.action === 'create' &&
-      normalizeUnitId(change.values.UnitID) === unitIdKey &&
-      change.id !== `create:${unitIdKey}`,
-    )
-    if (isDuplicateRecord || isDuplicatePendingCreate) {
-      setAccommodationFormError('Unit ID must be unique.')
-      return
-    }
-
-    const action = editingAccommodationUnitId ? 'update' : 'create'
-    const id = `${action}:${unitIdKey}`
-    setAccommodationChanges((current) => [
-      ...current.filter((change) => change.id !== id),
-      { id, action, values },
-    ])
-    closeAccommodationEditor()
-    setSaveNotice('')
-  }
-
-  function removeAccommodationChange(id: string) {
-    if (savingRef.current) return
-    setAccommodationChanges((current) => current.filter((change) => change.id !== id))
-    setSaveNotice('')
-  }
-
-  function toggleRollCall(unitIdValue: unknown) {
-    if (savingRef.current) return
-    const unitId = accommodationValue(unitIdValue).trim()
-    const normalizedUnitId = normalizeUnitId(unitId)
-    if (!normalizedUnitId) return
-
-    setRollCallUnitIds((current) =>
-      current.some((selected) => normalizeUnitId(selected) === normalizedUnitId)
-        ? current.filter((selected) => normalizeUnitId(selected) !== normalizedUnitId)
-        : [...current, unitId],
-    )
-    setSaveNotice('')
-  }
-
   // Remove unsaved rows locally or request removal of saved rows through the form.
   function removeTemporaryWorker(rowId: string) {
     if (savingRef.current) return
@@ -1003,18 +800,7 @@ function App() {
 
   // Derive pending-save state and warn before leaving with unsubmitted form changes.
   const unsavedWorkerCount = temporaryWorkers.filter((worker) => !worker.Saved).length
-  const pendingAccommodationCount = userRole === 'HR' ? accommodationChanges.length : 0
-  const pendingRollCallCount = unitIdSelectionDifferenceCount(
-    rollCallUnitIds,
-    originalRollCallUnitIds,
-  )
-  const availableAccommodationTypes = [...new Set(
-    (accommodations ?? [])
-      .map((record) => accommodationValue(record.Type).trim())
-      .filter(Boolean),
-  )].sort((left, right) => left.localeCompare(right))
-  const pendingChangeCount = changeCount + unsavedWorkerCount +
-    pendingAccommodationCount + pendingRollCallCount + approvalChangeCount
+  const pendingChangeCount = changeCount + unsavedWorkerCount + approvalChangeCount
   const shouldWarnBeforeUnload = ready &&
     (pendingChangeCount > 0 || saving || hasUnsubmittedFormChanges)
 
@@ -1064,19 +850,14 @@ function App() {
       <section className="page-heading">
         <div>
           <p className="eyebrow">PEOPLE OPERATIONS <span>/</span> EMPLOYEE REQUESTS</p>
-          <h1>{activeTabDefinition?.category === 'accommodation'
-            ? activeTabDefinition.label
-            : activeTab === 'approvals'
+          <h1>{activeTab === 'approvals'
               ? 'Approvals'
               : 'Employee Hiring and Flight Requests'}</h1>
-          <p className="subheading">{activeTabDefinition?.category === 'accommodation'
-            ? 'Accommodation workspace'
-            : activeTab === 'approvals'
+          <p className="subheading">{activeTab === 'approvals'
               ? 'Review requests awaiting approval.'
               : 'Track employee hiring and return requests, worksites, and flight details.'}</p>
         </div>
-        {activeTabDefinition?.category !== 'accommodation' && (
-          <div className="record-total">
+        <div className="record-total">
             <strong>{activeTab === 'employee-requests'
               ? rowCount.toLocaleString()
               : activeTab === 'additional-workers'
@@ -1091,13 +872,12 @@ function App() {
                 : activeTab === 'approvals'
                   ? 'pending requests'
                 : 'flight rows'}</span>
-          </div>
-        )}
+        </div>
       </section>
 
       {/* Show role-permitted tabs after the initial data package is validated. */}
       {visibleTabs.length > 0 && (
-        <nav className="page-tabs" role="tablist" aria-label="Employee and accommodation tools">
+        <nav className="page-tabs" role="tablist" aria-label="Employee request tools">
           {visibleTabs.map((tab) => (
             <button
               key={tab.id}
@@ -1170,43 +950,13 @@ function App() {
             flightCsvError={flightCsvError}
             loadFlightCsv={loadFlightCsv}
           />
-        ) : activeTab === 'accommodation-overview' ? (
-          <AccommodationOverviewPanel
-            description={activeTabDefinition?.description ?? 'Review accommodation information.'}
-            accommodations={accommodations}
-            accommodationDataError={accommodationDataError}
-            rollCallUnitIds={rollCallUnitIds}
-            saving={saving}
-            toggleRollCall={toggleRollCall}
-          />
-        ) : activeTab === 'accommodation-management' ? (
-          <AccommodationManagementPanel
-            description={activeTabDefinition?.description ?? ''}
-            accommodations={accommodations}
-            accommodationDataError={accommodationDataError}
-            accommodationFormDraft={accommodationFormDraft}
-            setAccommodationFormDraft={setAccommodationFormDraft}
-            editingAccommodationUnitId={editingAccommodationUnitId}
-            accommodationFormError={accommodationFormError}
-            accommodationChanges={accommodationChanges}
-            pendingAccommodationCount={pendingAccommodationCount}
-            availableAccommodationTypes={availableAccommodationTypes}
-            saving={saving}
-            beginAccommodationCreate={beginAccommodationCreate}
-            beginAccommodationEdit={beginAccommodationEdit}
-            closeAccommodationEditor={closeAccommodationEditor}
-            saveAccommodationDraft={saveAccommodationDraft}
-            removeAccommodationChange={removeAccommodationChange}
-          />
-        ) : activeTabDefinition?.category === 'accommodation' ? (
-          <AccommodationPlaceholderPanel tab={activeTabDefinition} />
         ) : null}
       </section>
 
       {/* Save all pending edits and show their current save/submission status. */}
       <div className="save-bar">
         <span>{saveNotice || (pendingChangeCount
-          ? `${changeCount} employee change${changeCount === 1 ? '' : 's'}, ${approvalChangeCount} approval decision${approvalChangeCount === 1 ? '' : 's'}, ${unsavedWorkerCount} new worker request${unsavedWorkerCount === 1 ? '' : 's'}, ${pendingAccommodationCount} accommodation change${pendingAccommodationCount === 1 ? '' : 's'}, and ${pendingRollCallCount} roll call selection change${pendingRollCallCount === 1 ? '' : 's'} ready to send`
+          ? `${changeCount} employee change${changeCount === 1 ? '' : 's'}, ${approvalChangeCount} approval decision${approvalChangeCount === 1 ? '' : 's'}, and ${unsavedWorkerCount} new worker request${unsavedWorkerCount === 1 ? '' : 's'} ready to send`
           : 'No changes to send yet')}</span>
         <button className="button button-save" type="button" onClick={saveChanges} disabled={!ready || pendingChangeCount === 0 || saving}>
           {saving ? 'Saving changes...' : 'Save for Review'} <span aria-hidden="true">↗</span>

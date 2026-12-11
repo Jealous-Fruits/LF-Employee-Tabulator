@@ -2,7 +2,6 @@ import type {
   EmployeeRow,
   ApprovalDecision,
   CurrentWorkerRequest,
-  PendingAccommodationChange,
   RequestRow,
   SaveChanges,
   SaveComponentKey,
@@ -209,10 +208,6 @@ function buildEmployeeRequestsInitData(data: Record<string, unknown>) {
       typeof tabs.additionalWorkers === 'object'
     ? tabs.additionalWorkers as Record<string, unknown>
     : {}
-  const accommodationOverview = tabs.accommodationOverview &&
-      typeof tabs.accommodationOverview === 'object'
-    ? tabs.accommodationOverview as Record<string, unknown>
-    : {}
   const approvals = tabs.approvals && typeof tabs.approvals === 'object'
     ? tabs.approvals as Record<string, unknown>
     : {}
@@ -389,11 +384,6 @@ function buildEmployeeRequestsInitData(data: Record<string, unknown>) {
         .map((row) => String(row.Worksite ?? '').trim())
         .filter(Boolean)
       : worksiteInput
-  const accommodationInput = accommodationOverview.accommodations ??
-    data.accommodations
-  const accommodationRows = Array.isArray(accommodationInput)
-    ? normalizeFormTableRows('accommodations', accommodationInput, tableColumns)
-    : accommodationInput
   return {
     role,
     employees: employeesWithPendingRequests,
@@ -409,8 +399,6 @@ function buildEmployeeRequestsInitData(data: Record<string, unknown>) {
       )
       : employeeRequests.flights ?? data.flights,
     worksites,
-    accommodations: accommodationRows,
-    rollCallUnitIds: accommodationOverview.rollCallUnitIds ?? data.rollCallUnitIds,
   }
 }
 
@@ -418,8 +406,6 @@ function buildTabSaveChanges(
   role: UserRole | null,
   employeeRows: RequestRow[],
   workers: TemporaryWorkerRow[],
-  accommodationChanges: PendingAccommodationChange[],
-  rollCallAccommodations: Record<string, unknown>[] | null,
   approvalRequests: Record<string, unknown>[] = [],
 ): SaveChanges {
   const enabledComponents = new Set(
@@ -443,14 +429,6 @@ function buildTabSaveChanges(
   }
   if (enabledComponents.has('approvals')) {
     changes.approvals = { requests: approvalRequests }
-  }
-  if (enabledComponents.has('accommodationManagement')) {
-    changes.accommodationManagement = {
-      requests: accommodationChanges.map(({ action, values }) => ({ Action: action, ...values })),
-    }
-  }
-  if (enabledComponents.has('rollCallAccommodations') && rollCallAccommodations) {
-    changes.rollCallAccommodations = { requests: rollCallAccommodations }
   }
   return changes
 }
