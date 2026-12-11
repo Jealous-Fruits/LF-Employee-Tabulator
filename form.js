@@ -759,6 +759,18 @@ function requiredDataComponents(role) {
     .map(([name]) => ({ name, ...DATA_COMPONENTS[name] }));
 }
 
+const DATA_COMPONENT_LABELS = Object.freeze({
+  employeeTable: "Employees",
+  doNotHireList: "Do Not Hire List",
+  employeePii: "Employee personal details",
+  employeeWorkprograms: "Employee work programs",
+  accommodations: "Accommodations",
+  flightTable: "Flights and request details",
+  worksites: "Worksites",
+  pendingWorkerRequests: "Pending worker requests",
+  role: "User role",
+});
+
 function pendingDataComponents() {
   const role = readUserRole();
   const componentRole =
@@ -770,6 +782,34 @@ function pendingDataComponents() {
   );
 }
 
+function buildDataProgress() {
+  const role = readUserRole();
+  const componentRole =
+    role === "HR" || role === "Manager" || role === "SeniorManager"
+      ? role
+      : "Manager";
+  const components = requiredDataComponents(componentRole).map(
+    ({ name }) => ({
+      name,
+      label: DATA_COMPONENT_LABELS[name] || name,
+      loaded: receivedDataComponents.has(name),
+      required: true,
+    }),
+  );
+  return { role: role || null, components };
+}
+
+function sendDataProgress() {
+  if (!tabulatorWindow || initialDataSent) return;
+  tabulatorWindow.postMessage(
+    {
+      type: "employee-tabulator:loading-progress",
+      progress: buildDataProgress(),
+    },
+    TABULATOR_ORIGIN,
+  );
+}
+
 function markDataComponentReceived(name) {
   if (receivedDataComponents.has(name)) return;
   receivedDataComponents.add(name);
@@ -777,6 +817,7 @@ function markDataComponentReceived(name) {
     component: name,
     ...DATA_COMPONENTS[name],
   });
+  sendDataProgress();
 }
 
 function sendInitialDataPackage(force = false) {
@@ -921,7 +962,7 @@ function normalizeAdditionalWorkerRequest(request, index, schemaVersion) {
     );
   }
 
-  const missingFields = ["Worksite", "Role", "WorkProgram", "Rate"].filter(
+  const missingFields = ["Worksite", "Role", "WorkProgram"].filter(
     (field) => !worker[field],
   );
   if (missingFields.length) {
@@ -977,7 +1018,7 @@ function normalizeSaveRequest(
   if (component === "additionalWorkers") {
     return {
       ...normalizeAdditionalWorkerRequest(request, index, schemaVersion),
-      Status: "Pending",
+      Status: role === "SeniorManager" ? "Approved" : "Pending",
     };
   }
   if (component === "employeeRequests" && Number(request.Employee_Number) < 0) {
@@ -1003,19 +1044,25 @@ function normalizeSaveRequest(
         }
       }
     }
-    return normalizeAdditionalWorkerRequest(
+    const worker = normalizeAdditionalWorkerRequest(
       requestWithSource,
       index,
       schemaVersion,
     );
+    if (role === "SeniorManager" && worker.Status === "Pending") {
+      worker.Status = "Approved";
+    }
+    return worker;
   }
   if (
     component === "employeeRequests" &&
     (role === "Manager" || role === "SeniorManager") &&
     Number(request.Employee_Number) >= 0 &&
-    String(request.Request_Status ?? "").trim() === "Requested"
+    ["Requested", ...(role === "SeniorManager" ? ["Approved"] : [])].includes(
+      String(request.Request_Status ?? "").trim(),
+    )
   ) {
-    const missingFields = ["Role", "Rate"].filter(
+    const missingFields = ["Role"].filter(
       (field) => !String(request[field] ?? "").trim(),
     );
     if (missingFields.length) {
@@ -1040,7 +1087,13 @@ function normalizeSaveRequest(
         ) ?? "",
     };
   }
-  return { ...request };
+  return {
+    ...request,
+    ...(role === "SeniorManager" &&
+        String(request.Request_Status ?? "").trim() === "Requested"
+      ? { Request_Status: "Approved" }
+      : {}),
+  };
 }
 
 function requestDateTime(value) {
@@ -1394,7 +1447,7 @@ function getSaveOperation(operationId, changes) {
 async function appendEmployeeRequestsToOutputTable(
   requests,
   flightOnly = false,
-  skipNewHireFieldsForReturningEmployees = false,
+  writeReturningEmployeeRole = false,
 ) {
   if (requests.length === 0) return 0;
 
@@ -1511,7 +1564,7 @@ async function appendEmployeeRequestsToOutputTable(
       ),
     );
     if (
-      skipNewHireFieldsForReturningEmployees &&
+      writeReturningEmployeeRole &&
       Number(request.Employee_Number) >= 0
     ) {
       fieldWrites.push(
@@ -1520,27 +1573,6 @@ async function appendEmployeeRequestsToOutputTable(
           FIELD_IDS.output.columns.role,
           index,
           String(request.Role ?? ""),
-        ),
-      );
-    }
-    if (
-      !skipNewHireFieldsForReturningEmployees ||
-      Number(request.Employee_Number) < 0
-    ) {
-      fieldWrites.push(
-        setOutputFieldValue(
-          "newHireName",
-          FIELD_IDS.output.columns.newHireName,
-          index,
-          Number(request.Employee_Number) < 0
-            ? String(request.FullName ?? "")
-            : "",
-        ),
-        setOutputFieldValue(
-          "workprogram",
-          FIELD_IDS.output.columns.workprogram,
-          index,
-          String(request.Workprogram ?? ""),
         ),
       );
     }
@@ -2335,6 +2367,7 @@ window.addEventListener("message", (event) => {
 
   tabulatorWindow = event.source;
   console.info("[LF bridge] connected");
+  sendDataProgress();
   sendDataToTabulator();
 
   if (helloTimer !== null) {

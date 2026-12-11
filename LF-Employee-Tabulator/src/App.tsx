@@ -66,6 +66,18 @@ import 'tabulator-tables/dist/css/tabulator.min.css'
 import './App.css'
 
 const LF_SANDBOX_ORIGIN = 'https://sandbox-forms.laserfiche.ca'
+
+type LoadingComponent = {
+  name: string
+  label: string
+  loaded: boolean
+  required: boolean
+}
+
+type LoadingProgress = {
+  role: UserRole | null
+  components: LoadingComponent[]
+}
 function App() {
   // Refs hold integration bookkeeping; state values drive the rendered interface.
   const tableElement = useRef<HTMLDivElement>(null)
@@ -77,6 +89,7 @@ function App() {
   const retrySave = useRef<{ operationId: string; fingerprint: string } | null>(null)
   const pendingChangeCountRef = useRef(0)
   const hasUnsubmittedFormChangesRef = useRef(false)
+  const hasInitialized = useRef(false)
   const role = useRef<UserRole | null>(null)
   const userName = useRef('')
   const flightDefinitions = useRef(new Map<string, Record<string, unknown>>())
@@ -105,10 +118,13 @@ function App() {
   >({})
   const [approvalChangeCount, setApprovalChangeCount] = useState(0)
   const [workerWorksite, setWorkerWorksite] = useState('')
+  const [workerRole, setWorkerRole] = useState('')
   const [workerCount, setWorkerCount] = useState('1')
+  const [workerRate, setWorkerRate] = useState('')
   const [workerError, setWorkerError] = useState('')
   const [ready, setReady] = useState(false)
   const [message, setMessage] = useState('Waiting for employee data from Laserfiche')
+  const [loadingProgress, setLoadingProgress] = useState<LoadingProgress | null>(null)
   const [changeCount, setChangeCount] = useState(0)
   const [rowCount, setRowCount] = useState(0)
   const [saving, setSaving] = useState(false)
@@ -262,6 +278,26 @@ function App() {
         return
       }
 
+      if (data?.type === 'employee-tabulator:loading-progress') {
+        if (event.source !== formWindow.current) return
+        const progress = data.progress
+        if (
+          progress &&
+          Array.isArray(progress.components) &&
+          progress.components.every((component: unknown) =>
+            component &&
+            typeof component === 'object' &&
+            typeof (component as LoadingComponent).name === 'string' &&
+            typeof (component as LoadingComponent).label === 'string' &&
+            typeof (component as LoadingComponent).loaded === 'boolean' &&
+            typeof (component as LoadingComponent).required === 'boolean',
+          )
+        ) {
+          setLoadingProgress(progress as LoadingProgress)
+        }
+        return
+      }
+
       // Remove a saved temporary-worker row after the form confirms deletion.
       if (data?.type === 'employee-request:workers-removed') {
         if (event.source !== formWindow.current) return
@@ -411,11 +447,15 @@ function App() {
       userName.current = String(initData.userName ?? '').trim()
       setCurrentWorkerRequests(receivedCurrentWorkerRequests)
       setUserRole(receivedRole)
-      setActiveTab((currentTab) =>
-        buildVisibleTabs(receivedRole).some((tab) => tab.id === currentTab)
+      setActiveTab((currentTab) => {
+        if (!hasInitialized.current && receivedRole === 'SeniorManager') {
+          return 'approvals'
+        }
+        return buildVisibleTabs(receivedRole).some((tab) => tab.id === currentTab)
           ? currentTab
-          : 'employee-requests',
-      )
+          : 'employee-requests'
+      })
+      hasInitialized.current = true
       if (receivedRole !== 'HR') {
         clearFlightCsv()
       }
@@ -658,13 +698,6 @@ function App() {
       return
     }
 
-    const missingRehireRates = changedRows.filter((row) =>
-      isManagerRole(role.current) &&
-      Number(row.Employee_Number) >= 0 &&
-      String(row.Request_Status ?? '').trim() === 'Requested' &&
-      String(row.Requester ?? '').trim() === userName.current.trim() &&
-      !String(row.Rate ?? '').trim(),
-    )
     const missingRehireRoles = changedRows.filter((row) =>
       isManagerRole(role.current) &&
       Number(row.Employee_Number) >= 0 &&
@@ -672,11 +705,10 @@ function App() {
       String(row.Requester ?? '').trim() === userName.current.trim() &&
       !String(row.Role ?? '').trim(),
     )
-    if (missingRehireRates.length || missingRehireRoles.length) {
-      const missingDetails = [
-        ...missingRehireRates.map((row) => `${row.Employee_Number}: Rate`),
-        ...missingRehireRoles.map((row) => `${row.Employee_Number}: Role`),
-      ]
+    if (missingRehireRoles.length) {
+      const missingDetails = missingRehireRoles.map((row) =>
+        `${row.Employee_Number}: Role`,
+      )
       setSaveNotice(
         `Complete required fields before saving returning-employee requests: ${missingDetails.join(', ')}.`,
       )
@@ -778,6 +810,10 @@ function App() {
       setWorkerError('Select a worksite before adding workers.')
       return
     }
+    if (!workerRole) {
+      setWorkerError('Select a role before adding workers.')
+      return
+    }
     if (!Number.isSafeInteger(count) || count < 1 || count > MAX_WORKERS_PER_ADD) {
       setWorkerError(`Enter a whole number between 1 and ${MAX_WORKERS_PER_ADD}.`)
       return
@@ -790,9 +826,9 @@ function App() {
         __lfRowId: `temporary-worker-${employeeNumber}`,
         Employee_Number: employeeNumber,
         Worksite: workerWorksite,
-        Role: '',
+        Role: workerRole,
         WorkProgram: '',
-        Rate: '',
+        Rate: workerRate.trim(),
         FirstName: '',
         LastName: '',
         Referrer: '',
@@ -803,6 +839,9 @@ function App() {
     })
     setTemporaryWorkers((current) => [...current, ...newWorkers])
     setWorkerWorksite('')
+    setWorkerRole('')
+    setWorkerCount('1')
+    setWorkerRate('')
     setWorkerError('')
     setSaveNotice('')
   }
@@ -810,7 +849,7 @@ function App() {
   // Update the optional identity and contact fields for a new worker request.
   function updateTemporaryWorker(
     rowId: string,
-    field: 'FirstName' | 'LastName' | 'WorkProgram' | 'Role' | 'Rate' | 'Referrer' | 'PhoneNumber' | 'Email',
+    field: 'Worksite' | 'FirstName' | 'LastName' | 'WorkProgram' | 'Role' | 'Rate' | 'Referrer' | 'PhoneNumber' | 'Email',
     value: string,
   ) {
     setTemporaryWorkers((current) =>
@@ -1093,13 +1132,18 @@ function App() {
             rowCount={rowCount}
             changeCount={changeCount}
             role={userRole}
+            loadingProgress={loadingProgress}
           />
         ) : activeTab === 'additional-workers' ? (
           <AdditionalWorkersPanel
             workerWorksite={workerWorksite}
             setWorkerWorksite={setWorkerWorksite}
+            workerRole={workerRole}
+            setWorkerRole={setWorkerRole}
             workerCount={workerCount}
             setWorkerCount={setWorkerCount}
+            workerRate={workerRate}
+            setWorkerRate={setWorkerRate}
             worksites={worksites}
             ready={ready}
             saving={saving}

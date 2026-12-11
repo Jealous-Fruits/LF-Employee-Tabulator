@@ -10,12 +10,6 @@ const NEW_WORKER_PROGRAM_OPTIONS = [
   '(SAWP-JAM)',
   '(SAWP-MEX)',
 ]
-const NEW_WORKER_ROLE_OPTIONS = [
-  'Tractor Operator',
-  'Field Hand',
-  'Plant Worker',
-  'Forklift Operator',
-]
 const MAX_WORKERS_PER_ADD = 1000
 
 function additionalWorkerValidationErrors(worker: TemporaryWorkerRow): string[] {
@@ -23,7 +17,6 @@ function additionalWorkerValidationErrors(worker: TemporaryWorkerRow): string[] 
   if (!String(worker.Worksite ?? '').trim()) errors.push('Worksite')
   if (!String(worker.Role ?? '').trim()) errors.push('Role')
   if (!String(worker.WorkProgram ?? '').trim()) errors.push('Work Program')
-  if (!String(worker.Rate ?? '').trim()) errors.push('Rate')
   const firstName = String(worker.FirstName ?? '').trim()
   const lastName = String(worker.LastName ?? '').trim()
   if (firstName && !lastName) errors.push('Last Name')
@@ -57,7 +50,6 @@ function buildAdditionalWorkerPayload(worker: TemporaryWorkerRow): Record<string
 
 export {
   NEW_WORKER_PROGRAM_OPTIONS,
-  NEW_WORKER_ROLE_OPTIONS,
   MAX_WORKERS_PER_ADD,
   additionalWorkerValidationErrors,
   buildAdditionalWorkerPayload,

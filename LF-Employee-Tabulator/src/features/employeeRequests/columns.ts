@@ -6,6 +6,7 @@ import {
 } from '../../process/requestStatus'
 import type { UserRole } from '../../process/requestStatus'
 import type { EmployeeRow } from '../../types'
+import { WORKER_ROLE_OPTIONS } from '../../config/workerRoles'
 import {
   AIRLINE_OPTIONS,
   FLIGHT_DEFINITION_FIELDS,
@@ -297,6 +298,11 @@ function requestColumns(
   flightDefinitions: Map<string, Record<string, unknown>>,
   employeeRows: EmployeeRow[],
 ): ColumnDefinition[] {
+  const workProgramValues = [...new Set(
+    employeeRows
+      .map((row) => String(row.Workprogram ?? '').trim())
+      .filter(Boolean),
+  )].sort((left, right) => left.localeCompare(right))
   const statusValues = [...new Set(
     employeeRows
       .map((row) => String(row.Status ?? '').trim())
@@ -348,6 +354,16 @@ function requestColumns(
         field: 'Role',
         minWidth: 105,
         widthGrow: 0.9,
+        editor: 'list',
+        editorParams: { values: WORKER_ROLE_OPTIONS, clearable: true },
+        headerFilter: headerSelectFilter(
+          WORKER_ROLE_OPTIONS.map((workerRole) => ({
+            label: workerRole,
+            value: workerRole,
+          })),
+        ),
+        headerFilterFunc: (filterValue, rowValue) =>
+          filterValue === '' || String(rowValue ?? '').trim() === filterValue,
       },
       {
         title: 'Rate',
@@ -435,7 +451,21 @@ function requestColumns(
   return [
     { title: 'Employee number', field: 'Employee_Number', minWidth: 90, widthGrow: 0.7, editable: false },
     { title: 'Full name', field: 'FullName', minWidth: 180, widthGrow: 1.6, editable: false },
-    { title: 'Work Program', field: 'Workprogram', minWidth: 125, widthGrow: 1.1, editable: false },
+    {
+      title: 'Work Program',
+      field: 'Workprogram',
+      minWidth: 125,
+      widthGrow: 1.1,
+      editable: false,
+      headerFilter: headerSelectFilter(
+        workProgramValues.map((workProgram) => ({
+          label: workProgram,
+          value: workProgram,
+        })),
+      ),
+      headerFilterFunc: (filterValue, rowValue) =>
+        filterValue === '' || String(rowValue ?? '').trim() === filterValue,
+    },
     ...employeeInfoColumns,
     {
       title: 'Status',

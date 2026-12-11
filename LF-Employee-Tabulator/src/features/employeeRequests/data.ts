@@ -151,8 +151,15 @@ function buildRequestRows(
 }
 
 // Convert a displayed row into the payload expected by the Laserfiche form bridge.
-function toRequestPayload(row: RequestRow): Record<string, unknown> {
+function toRequestPayload(
+  row: RequestRow,
+  role: UserRole | null = null,
+): Record<string, unknown> {
   const isPendingWorker = Number(row.Employee_Number) < 0
+  const requestStatus = role === 'SeniorManager' &&
+      String(row.Request_Status ?? '').trim() === 'Requested'
+    ? 'Approved'
+    : row.Request_Status
   return {
     Employee_Number: row.Employee_Number,
     FullName: row.FullName,
@@ -162,9 +169,9 @@ function toRequestPayload(row: RequestRow): Record<string, unknown> {
     ...(isPendingWorker
       ? {
         Status: ['Approved', 'Management Refusal', 'Cancel'].includes(
-          String(row.Request_Status ?? ''),
+          String(requestStatus ?? ''),
         )
-          ? row.Request_Status
+          ? requestStatus
           : row.WorkerRequestStatus ?? 'Pending',
       }
       : {}),
@@ -174,7 +181,7 @@ function toRequestPayload(row: RequestRow): Record<string, unknown> {
     FirstName: row.FirstName ?? '',
     LastName: row.LastName ?? '',
     Referrer: row.Referrer ?? '',
-    Request_Status: row.Request_Status,
+    Request_Status: requestStatus,
     Farm: row.Farm,
     Preferred_Arrival_By: dateTimeForLaser(row.Preferred_Arrival_By, ''),
     Flight_Number: row.Flight_Number,
@@ -423,12 +430,15 @@ function buildTabSaveChanges(
   const changes: SaveChanges = {}
   if (enabledComponents.has('employeeRequests')) {
     changes.employeeRequests = {
-      requests: employeeRows.map(toRequestPayload),
+      requests: employeeRows.map((row) => toRequestPayload(row, role)),
     }
   }
   if (enabledComponents.has('additionalWorkers')) {
     changes.additionalWorkers = {
-      requests: workers.map(buildAdditionalWorkerPayload),
+      requests: workers.map((worker) => ({
+        ...buildAdditionalWorkerPayload(worker),
+        Status: role === 'SeniorManager' ? 'Approved' : 'Pending',
+      })),
     }
   }
   if (enabledComponents.has('approvals')) {

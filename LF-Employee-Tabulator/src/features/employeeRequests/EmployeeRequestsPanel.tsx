@@ -9,10 +9,19 @@ type Props = {
   rowCount: number
   changeCount: number
   role: UserRole | null
+  loadingProgress: {
+    role: UserRole | null
+    components: {
+      name: string
+      label: string
+      loaded: boolean
+      required: boolean
+    }[]
+  } | null
 }
 
 export function EmployeeRequestsPanel(props: Props) {
-  const { tableElement, ready, message, rowCount, changeCount, role } = props
+  const { tableElement, ready, message, rowCount, changeCount, role, loadingProgress } = props
   const title = isManagerRole(role)
     ? 'Manager hiring requests'
     : role === 'HR'
@@ -25,10 +34,39 @@ export function EmployeeRequestsPanel(props: Props) {
           <div className="table-title"><span className="section-index">01</span><h2>{title}</h2><span className="count-chip">{rowCount.toLocaleString()}</span></div>
         </div>
         {!ready ? (
-          <div className="empty-state">
+          <div className="empty-state loading-state">
             <div className="empty-mark" aria-hidden="true">↘</div>
             <strong>{message}</strong>
-            <span>Waiting for employee, worksite, and flight data.</span>
+            {loadingProgress ? (
+              <>
+                <span>
+                  {loadingProgress.components.filter((component) => component.loaded).length} of{' '}
+                  {loadingProgress.components.length} required components loaded
+                  {loadingProgress.role ? ` for ${loadingProgress.role}` : ''}
+                </span>
+                <progress
+                  className="loading-progress"
+                  max={loadingProgress.components.length}
+                  value={loadingProgress.components.filter((component) => component.loaded).length}
+                />
+                <ul className="loading-components" aria-label="Required data components">
+                  {loadingProgress.components.map((component) => (
+                    <li
+                      key={component.name}
+                      className={component.loaded ? 'is-loaded' : 'is-waiting'}
+                    >
+                      <span className="loading-component-status" aria-hidden="true">
+                        {component.loaded ? '✓' : '○'}
+                      </span>
+                      <span>{component.label}</span>
+                      <small>{component.loaded ? 'Loaded' : 'Waiting'}</small>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <span>Connecting to the Laserfiche form and checking required data components.</span>
+            )}
           </div>
         ) : (
           <div className="table-host"><div ref={tableElement} /></div>
