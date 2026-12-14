@@ -93,7 +93,7 @@ Laserfiche form (LFForm) ── form.js ──postMessage──▶ iframe: GitHu
 | Purpose | IDs |
 |---|---|
 | Employee table (input) | table `93`, ready `97` |
-| Do Not Hire List (input) | table `186` (also its own ready signal), EmployeeNumber `187` |
+| Do Not Hire List (input) | table `186`, ready/EmployeeNumber `187` |
 | Employee PII (input, **HR only**) | table `123`, ready `128` (Birthdate, Gender `178` per README) |
 | Employee Work Programs (input) | table `124`, ready `129` |
 | Flight/returning request table (input) | table `99`, ready `101`. Requester `180` and Rate `181` per README; the bridge reads by label |

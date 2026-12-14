@@ -46,6 +46,10 @@ function createBridge(failingFieldId, userRole = "") {
     },
   });
   vm.runInContext(source, context);
+  context.__bridgeConstants = vm.runInContext(
+    "({ FIELD_IDS, DATA_COMPONENTS })",
+    context,
+  );
   return { context, writes, addedRows, deletedRows };
 }
 
@@ -254,4 +258,14 @@ test("loading progress adds HR-only data and reports received components", () =>
     ),
     false,
   );
+});
+
+test("Do Not Hire readiness listens to field 187 rather than table 186", () => {
+  const bridge = createBridge();
+  const { DATA_COMPONENTS, FIELD_IDS } = bridge.context.__bridgeConstants;
+  const component = DATA_COMPONENTS.doNotHireList;
+
+  assert.equal(component.table, 186);
+  assert.equal(component.ready, 187);
+  assert.equal(FIELD_IDS.doNotHireList.employeeNumber, 187);
 });

@@ -1,6 +1,6 @@
 const FIELD_IDS = Object.freeze({
   employeeTable: { table: 93, ready: 97 },
-  doNotHireList: { table: 186, ready: 186, employeeNumber: 187 },
+  doNotHireList: { table: 186, ready: 187, employeeNumber: 187 },
   employeePii: { table: 123, ready: 128 },
   employeeWorkprograms: { table: 124, ready: 129 },
   sectionsActioned: 150,
@@ -218,8 +218,11 @@ function toTabulatorData(input, tableName, filterBlankRows = false) {
       columns: columnMetadata,
     };
   }
-  console.info("[LF bridge] table columns read", {
+  console.info("[LF bridge] table read complete", {
     table: tableName,
+    rowCount: rows.length,
+    rawRowCount: allRows.length,
+    columnCount: columnMetadata.length,
     columns: columnMetadata.map(({ label }) => label),
   });
 
