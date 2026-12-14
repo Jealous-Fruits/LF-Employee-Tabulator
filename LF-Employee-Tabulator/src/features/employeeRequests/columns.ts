@@ -1,6 +1,11 @@
 import type { CellComponent, ColumnDefinition, RowComponent } from 'tabulator-tables'
 import {
+  HOME_REQUEST_STATUS,
+  TRANSFER_REQUEST_STATUSES,
   allowedRequestStatusTransitions,
+  isEditableWorkProgram,
+  isHomeOrBlankRequestStatus,
+  isHrEditableRequestStatus,
   isBookedRequestStatus,
   isManagerRole,
 } from '../../process/requestStatus'
@@ -81,6 +86,21 @@ function isCellEditable(
   if (!columnEditable) return false
   if (field === 'Request_Status' && rowData.Do_Not_Hire === true) return false
   const requestStatus = String(rowData.Request_Status ?? '').trim()
+  const savedRequestStatus = String(
+    rowData.__originalRequestStatus ?? requestStatus,
+  ).trim()
+  if (!isEditableWorkProgram(rowData.Workprogram)) return false
+  const canSeniorManagerRefuseApprovedRequest =
+    role === 'SeniorManager' &&
+    field === 'Request_Status' &&
+    savedRequestStatus === 'Approved'
+  if (
+    isManagerRole(role) &&
+    (requestStatus === 'Approved' || savedRequestStatus === 'Approved') &&
+    !canSeniorManagerRefuseApprovedRequest
+  ) {
+    return false
+  }
   const isAdditionalWorkerRequest = Number(rowData.Employee_Number) < 0
   const isManagerReturningRequest = isManagerRole(role) &&
     !isAdditionalWorkerRequest &&
@@ -90,7 +110,7 @@ function isCellEditable(
     isManagerRole(role) &&
     field === 'Request_Status' &&
     !isAdditionalWorkerRequest &&
-    !requestStatus
+    isHomeOrBlankRequestStatus(requestStatus)
   if (
     isManagerRole(role) &&
     (!userName.trim() ||
@@ -106,10 +126,14 @@ function isCellEditable(
     return false
   }
   if (field === 'Request_Status') {
+    if (role === 'HR' && !isHrEditableRequestStatus(savedRequestStatus)) {
+      return false
+    }
     return allowedRequestStatusTransitions(
       role,
-      requestStatus,
+      savedRequestStatus,
       isAdditionalWorkerRequest,
+      String(rowData.Status ?? '').trim(),
     ).length > 0
   }
   if (role === 'HR' && field === 'Gender') {
@@ -190,14 +214,19 @@ function requestStatusEditor(
 ): HTMLSelectElement {
   const currentStatus = String(cell.getValue() ?? '')
   const rowData = cell.getRow().getData() as EmployeeRow
+  const savedStatus = String(
+    rowData.__originalRequestStatus ?? currentStatus,
+  ).trim()
   const select = document.createElement('select')
   const values = [
     currentStatus,
     ...allowedRequestStatusTransitions(
       role,
-      currentStatus,
+      savedStatus,
       Number(rowData.Employee_Number) < 0,
+      String(rowData.Status ?? '').trim(),
     ),
+    ...(currentStatus !== savedStatus ? [savedStatus] : []),
   ]
   let completed = false
 
@@ -336,6 +365,13 @@ function requestColumns(
         field: 'Rate',
         minWidth: 78,
         widthGrow: 0.7,
+        editable: false,
+      },
+      {
+        title: 'Role',
+        field: 'Role',
+        minWidth: 105,
+        widthGrow: 0.9,
         editable: false,
       },
     ]
@@ -488,6 +524,7 @@ function requestColumns(
         requestStatusEditor(cell, onRendered, success, cancel, role),
       headerFilter: headerSelectFilter([
         { label: 'Blank', value: EMPTY_REQUEST_STATUS_FILTER },
+        { label: HOME_REQUEST_STATUS, value: HOME_REQUEST_STATUS },
         { label: 'Requested', value: 'Requested' },
         { label: 'Approved', value: 'Approved' },
         { label: 'HR Refusal', value: 'HR Refusal' },
@@ -500,6 +537,10 @@ function requestColumns(
         { label: 'Flight Booked', value: 'Flight Booked' },
         { label: 'Flight Missed', value: 'Flight Missed' },
         { label: 'Return Flight Booked', value: 'Return Flight Booked' },
+        ...TRANSFER_REQUEST_STATUSES.map((status) => ({
+          label: status,
+          value: status,
+        })),
       ]),
       headerFilterFunc: (filterValue, rowValue) =>
         filterValue === EMPTY_REQUEST_STATUS_FILTER

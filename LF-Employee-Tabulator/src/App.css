@@ -147,6 +147,7 @@
 
 #employee-requests-panel,
 #additional-workers-panel,
+#transfers-panel,
 #flight-entry-panel {
   height: 100%;
   min-height: 0;
@@ -183,7 +184,10 @@
 .worker-list input:focus-visible,
 .worker-list select:focus-visible,
 .worker-request-controls input:focus-visible,
-.worker-request-controls select:focus-visible {
+.worker-request-controls select:focus-visible,
+.transfer-create-form input:focus-visible,
+.transfer-create-form select:focus-visible,
+.transfer-slot select:focus-visible {
   outline: 2px solid var(--coral);
   outline-offset: 2px;
 }
@@ -524,6 +528,9 @@
 
 .worker-request-controls input,
 .worker-request-controls select,
+.transfer-create-form input,
+.transfer-create-form select,
+.transfer-slot select,
 .worker-list input,
 .worker-list select {
   width: 100%;
@@ -536,6 +543,116 @@
   color: var(--ink);
   font: inherit;
   font-size: 12px;
+}
+
+.transfers-panel {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.transfers-content {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: auto;
+  padding: 18px;
+}
+
+.transfer-intro {
+  margin-bottom: 16px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.transfer-intro p {
+  margin: 0 0 6px;
+}
+
+.transfer-draft-notice {
+  color: var(--forest);
+  font-weight: 650;
+}
+
+.transfer-assignment-count {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.transfer-create-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  align-items: end;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.transfer-create-form label,
+.transfer-slot {
+  display: grid;
+  gap: 6px;
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.transfer-create-form .button {
+  min-height: 35px;
+}
+
+.transfer-empty {
+  margin: 30px 0;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.transfer-group-list {
+  display: grid;
+  gap: 12px;
+  padding-bottom: 12px;
+}
+
+.transfer-group-card {
+  border: 1px solid var(--line);
+  background: #fff;
+}
+
+.transfer-group-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-bottom: 1px solid #e8ece8;
+}
+
+.transfer-group-heading h3 {
+  margin: 0 0 4px;
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.transfer-group-heading p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.transfer-group-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.transfer-slot-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 10px;
+  padding: 12px 14px;
+}
+
+.transfer-slot {
+  min-width: 0;
 }
 
 .form-error {
@@ -806,6 +923,25 @@
 
   .worker-request-controls {
     grid-template-columns: 1fr;
+  }
+
+  .transfers-content {
+    padding: 12px;
+  }
+
+  .transfer-create-form,
+  .transfer-slot-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .transfer-group-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .transfer-group-actions {
+    width: 100%;
+    justify-content: space-between;
   }
 
   .loading-components {

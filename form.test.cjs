@@ -9,14 +9,19 @@ function createBridge(failingFieldId, userRole = "") {
   const writes = [];
   const addedRows = [];
   const deletedRows = [];
+  const messageListeners = [];
   const context = vm.createContext({
     console: { info() {}, warn() {}, error() {}, debug() {} },
     setInterval() { return 1; },
     clearInterval() {},
+    setTimeout() { return 1; },
+    clearTimeout() {},
     window: {
       location: { origin: "https://sandbox-forms.laserfiche.ca" },
       parent: { frames: [] },
-      addEventListener() {},
+      addEventListener(type, listener) {
+        if (type === "message") messageListeners.push(listener);
+      },
     },
     LFForm: {
       onFormSubmission() {},
@@ -50,7 +55,7 @@ function createBridge(failingFieldId, userRole = "") {
     "({ FIELD_IDS, DATA_COMPONENTS })",
     context,
   );
-  return { context, writes, addedRows, deletedRows };
+  return { context, writes, addedRows, deletedRows, messageListeners };
 }
 
 const request = {
@@ -268,4 +273,82 @@ test("Do Not Hire readiness listens to field 187 rather than table 186", () => {
   assert.equal(component.table, 186);
   assert.equal(component.ready, 187);
   assert.equal(FIELD_IDS.doNotHireList.employeeNumber, 187);
+});
+
+test("table conversion preserves field metadata and filters blank rows", () => {
+  const bridge = createBridge();
+  const table = bridge.context.toTabulatorData([
+    {
+      first: {
+        fieldId: 98,
+        settings: { label: "EmployeeNumber", attributeName: "employee", componentType: "SingleLine" },
+        data: "101",
+      },
+    },
+    {
+      first: {
+        fieldId: 98,
+        settings: { label: "EmployeeNumber", attributeName: "employee", componentType: "SingleLine" },
+        data: "",
+      },
+    },
+  ], "employees", true);
+
+  assert.deepEqual(JSON.parse(JSON.stringify(table)), {
+    columns: [{ title: "EmployeeNumber", field: "EmployeeNumber", fieldId: 98 }],
+    columnMetadata: [{
+      label: "EmployeeNumber",
+      attributeName: "employee",
+      componentType: "SingleLine",
+      fieldId: 98,
+    }],
+    rows: [{ EmployeeNumber: "101" }],
+  });
+});
+
+test("retrying a save skips completed writes and rejects a different payload", async () => {
+  const bridge = createBridge();
+  const changes = { employeeRequests: { requests: [request] } };
+  const operation = bridge.context.getSaveOperation("retry-1", changes);
+  await bridge.context.writeSaveComponents(changes, operation, "HR");
+  const writeCount = bridge.writes.length;
+
+  const retry = bridge.context.getSaveOperation("retry-1", changes);
+  await bridge.context.writeSaveComponents(changes, retry, "HR");
+  assert.equal(bridge.writes.length, writeCount);
+  assert.equal(bridge.addedRows.length, 1);
+  assert.throws(
+    () => bridge.context.getSaveOperation("retry-1", { employeeRequests: { requests: [] } }),
+    /cannot be reused with different changes/,
+  );
+});
+
+test("message bridge rejects untrusted saves and acknowledges an empty valid save", async () => {
+  const bridge = createBridge(undefined, "Manager");
+  const sent = [];
+  const iframe = { postMessage(message, origin) { sent.push({ message, origin }); } };
+  const otherFrame = { postMessage() { throw new Error("Untrusted frame received a reply"); } };
+  const origin = "https://jealous-fruits.github.io";
+  const dispatch = async (event) => {
+    for (const listener of bridge.messageListeners) await listener(event);
+  };
+
+  await dispatch({ origin, source: iframe, data: { type: "employee-tabulator:ready" } });
+  const save = {
+    type: "employee-request:save",
+    operationId: "empty-save",
+    schemaVersion: 3,
+    changes: { employeeRequests: { requests: [] } },
+  };
+  const countBefore = sent.length;
+  await dispatch({ origin: "https://untrusted.example", source: iframe, data: save });
+  await dispatch({ origin, source: otherFrame, data: save });
+  assert.equal(sent.length, countBefore);
+
+  await dispatch({ origin, source: iframe, data: save });
+  assert.equal(sent.at(-1).message.type, "employee-request:saved");
+  assert.equal(sent.at(-1).message.operationId, "empty-save");
+  assert.equal(sent.at(-1).message.rowsSaved, 0);
+  assert.equal(sent.at(-1).origin, origin);
+  assert.equal(bridge.writes.length, 0);
 });

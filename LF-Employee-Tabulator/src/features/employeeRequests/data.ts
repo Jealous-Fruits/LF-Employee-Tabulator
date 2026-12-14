@@ -7,7 +7,7 @@ import type {
   SaveComponentKey,
   TemporaryWorkerRow,
 } from '../../types'
-import { isManagerRole } from '../../process/requestStatus'
+import { isManagerRole, requestStatusForSave } from '../../process/requestStatus'
 import type { UserRole } from '../../process/requestStatus'
 import { buildVisibleTabs } from '../../config/tabs'
 import { normalizeFormTableRows } from '../../config/formTables'
@@ -124,6 +124,7 @@ function buildRequestRows(
       Status: String(employee.Status ?? employee.status ?? ''),
       Request_Status: requestStatus,
       Do_Not_Hire: isDoNotHire,
+      __originalRequestStatus: requestStatus,
       Farm: String(
         request.Farm ??
           request.Worksite ??
@@ -155,10 +156,7 @@ function toRequestPayload(
   role: UserRole | null = null,
 ): Record<string, unknown> {
   const isPendingWorker = Number(row.Employee_Number) < 0
-  const requestStatus = role === 'SeniorManager' &&
-      String(row.Request_Status ?? '').trim() === 'Requested'
-    ? 'Approved'
-    : row.Request_Status
+  const requestStatus = requestStatusForSave(role, row.Request_Status)
   return {
     Employee_Number: row.Employee_Number,
     FullName: row.FullName,

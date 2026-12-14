@@ -1,7 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { TabulatorFull as Tabulator } from 'tabulator-tables'
 import type { CellComponent, ColumnDefinition, RowComponent } from 'tabulator-tables'
-import { isBookedRequestStatus, isManagerRole } from './process/requestStatus'
+import {
+  isBookedRequestStatus,
+  isHomeOrBlankRequestStatus,
+  isManagerRole,
+  isTransferEligibleWorkProgram,
+  requestStatusForSave,
+} from './process/requestStatus'
 import type { UserRole } from './process/requestStatus'
 import { buildVisibleTabs, TAB_DEFINITIONS } from './config/tabs'
 import { compareFormTableColumns } from './config/formTables'
@@ -35,6 +41,9 @@ import { EmployeeRequestsPanel } from './features/employeeRequests/EmployeeReque
 import { ApprovalsPanel } from './features/approvals/ApprovalsPanel'
 import { AdditionalWorkersPanel } from './features/additionalWorkers/AdditionalWorkersPanel'
 import { FlightEntryPanel } from './features/flightEntry/FlightEntryPanel'
+import { TransfersPanel } from './features/transfers/TransfersPanel'
+import { getArrivedTransferWorkers } from './features/transfers/model'
+import type { TransferGroup } from './features/transfers/model'
 import type {
   ApprovalDecision,
   CurrentWorkerRequest,
@@ -83,11 +92,13 @@ function App() {
   const updatedRows = useRef(new Map<string, EmployeeRow>())
   const [columns, setColumns] = useState<ColumnDefinition[]>([])
   const [rows, setRows] = useState<EmployeeRow[]>([])
+  const [transferSourceRows, setTransferSourceRows] = useState<EmployeeRow[]>([])
   const [worksites, setWorksites] = useState<string[]>([])
   const [activeTab, setActiveTab] = useState<PageTab>('employee-requests')
   const [userRole, setUserRole] = useState<UserRole | null>(null)
   const [temporaryWorkers, setTemporaryWorkers] = useState<TemporaryWorkerRow[]>([])
   const [currentWorkerRequests, setCurrentWorkerRequests] = useState<CurrentWorkerRequest[]>([])
+  const [transferGroups, setTransferGroups] = useState<TransferGroup[]>([])
   const [approvalDecisions, setApprovalDecisions] = useState<
     Record<string, ApprovalDecision | ''>
   >({})
@@ -128,6 +139,23 @@ function App() {
 
   // Track changed rows and find or update every row sharing a flight number.
   function trackUpdate(row: EmployeeRow) {
+    setTransferSourceRows((currentRows) => {
+      const currentRow = currentRows.find(
+        (candidate) => candidate.__lfRowId === row.__lfRowId,
+      )
+      if (
+        !currentRow ||
+        String(currentRow.Request_Status ?? '').trim() ===
+          String(row.Request_Status ?? '').trim()
+      ) {
+        return currentRows
+      }
+      return currentRows.map((candidate) =>
+        candidate.__lfRowId === row.__lfRowId
+          ? { ...candidate, ...row }
+          : candidate,
+      )
+    })
     const original = originalRows.current.get(row.__lfRowId)
     const snapshot = requestSnapshot(row)
     if (original !== undefined && original === snapshot) {
@@ -215,9 +243,37 @@ function App() {
         if (data.operationId && data.operationId !== operation.operationId) return
         setSavingState(false)
         for (const row of operation.employeeRows) {
+          const savedRequestStatus = String(
+            requestStatusForSave(role.current, row.Request_Status) ?? '',
+          ).trim()
+          if (String(row.Request_Status ?? '').trim() !== savedRequestStatus) {
+            row.Request_Status = savedRequestStatus
+            table.current?.getRow(row.__lfRowId)?.update({
+              Request_Status: savedRequestStatus,
+            })
+          }
+          row.__originalRequestStatus = savedRequestStatus
           originalRows.current.set(row.__lfRowId, requestSnapshot(row))
           originalFlightRows.current.set(row.__lfRowId, flightSnapshot(row))
         }
+        const savedRequestStatuses = new Map(
+          operation.employeeRows.map((row) => [
+            row.__lfRowId,
+            String(row.Request_Status ?? '').trim(),
+          ]),
+        )
+        setTransferSourceRows((currentRows) => {
+          let changed = false
+          const updatedTransferRows = currentRows.map((row) => {
+            const status = savedRequestStatuses.get(row.__lfRowId)
+            if (status === undefined || status === String(row.Request_Status ?? '').trim()) {
+              return row
+            }
+            changed = true
+            return { ...row, Request_Status: status }
+          })
+          return changed ? updatedTransferRows : currentRows
+        })
         for (const [rowId, status] of Object.entries(operation.approvalDecisionSnapshots)) {
           originalApprovalDecisions.current.set(rowId, status)
         }
@@ -452,6 +508,7 @@ function App() {
         normalizedRows,
       ))
       setRows(normalizedRows)
+      setTransferSourceRows(normalizedRows.map((row) => ({ ...row })))
       setRowCount(normalizedRows.length)
       setReady(true)
       setMessage('')
@@ -540,7 +597,16 @@ function App() {
         field === 'Request_Status' &&
         isManagerRole(role.current) &&
         Number(row.getData().Employee_Number) >= 0 &&
-        String(row.getData().Request_Status ?? '').trim() === 'Requested'
+        (
+          String(row.getData().Request_Status ?? '').trim() === 'Requested' ||
+          (
+            String(row.getData().Request_Status ?? '').trim() === 'Request Return' &&
+            String(row.getData().Status ?? '').trim() === 'Active' &&
+            isHomeOrBlankRequestStatus(
+              String(row.getData().__originalRequestStatus ?? '').trim(),
+            )
+          )
+        )
       ) {
         row.update({ Requester: userName.current })
       }
@@ -832,6 +898,34 @@ function App() {
   const approvalRequests = rows.filter((row) =>
     String(row.Request_Status ?? '').trim() === 'Requested',
   )
+  const transferWorkers = useMemo(
+    () => getArrivedTransferWorkers(transferSourceRows, isTransferEligibleWorkProgram),
+    [transferSourceRows],
+  )
+  const pageTitle = activeTab === 'approvals'
+    ? 'Approvals'
+    : activeTab === 'transfers'
+      ? 'Transfers'
+      : 'Employee Hiring and Flight Requests'
+  const pageDescription = activeTab === 'approvals'
+    ? 'Review requests awaiting approval.'
+    : activeTab === 'transfers'
+      ? 'Prepare worker transfer groups and assignments.'
+      : 'Track employee hiring and return requests, worksites, and flight details.'
+  const recordSummary = (() => {
+    switch (activeTab) {
+      case 'employee-requests':
+        return { count: rowCount, label: 'records' }
+      case 'additional-workers':
+        return { count: temporaryWorkers.length, label: 'requested workers' }
+      case 'approvals':
+        return { count: approvalRequests.length, label: 'pending requests' }
+      case 'transfers':
+        return { count: transferGroups.length, label: 'transfer groups' }
+      case 'flight-entry':
+        return { count: flightCsvRows.length, label: 'flight rows' }
+    }
+  })()
 
   function decideApproval(row: EmployeeRow, status: ApprovalDecision) {
     const updatedDecisions = {
@@ -849,35 +943,21 @@ function App() {
       {/* Page identity and record count for the selected workflow. */}
       <section className="page-heading">
         <div>
-          <p className="eyebrow">PEOPLE OPERATIONS <span>/</span> EMPLOYEE REQUESTS</p>
-          <h1>{activeTab === 'approvals'
-              ? 'Approvals'
-              : 'Employee Hiring and Flight Requests'}</h1>
-          <p className="subheading">{activeTab === 'approvals'
-              ? 'Review requests awaiting approval.'
-              : 'Track employee hiring and return requests, worksites, and flight details.'}</p>
+          <p className="eyebrow">PEOPLE OPERATIONS <span>/</span> {activeTab === 'transfers'
+            ? 'TRANSFERS'
+            : 'EMPLOYEE REQUESTS'}</p>
+          <h1>{pageTitle}</h1>
+          <p className="subheading">{pageDescription}</p>
         </div>
         <div className="record-total">
-            <strong>{activeTab === 'employee-requests'
-              ? rowCount.toLocaleString()
-              : activeTab === 'additional-workers'
-                ? temporaryWorkers.length.toLocaleString()
-                : activeTab === 'approvals'
-                  ? approvalRequests.length.toLocaleString()
-                : flightCsvRows.length.toLocaleString()}</strong>
-            <span>{activeTab === 'employee-requests'
-              ? 'records'
-              : activeTab === 'additional-workers'
-                ? 'requested workers'
-                : activeTab === 'approvals'
-                  ? 'pending requests'
-                : 'flight rows'}</span>
+          <strong>{recordSummary.count.toLocaleString()}</strong>
+          <span>{recordSummary.label}</span>
         </div>
       </section>
 
       {/* Show role-permitted tabs after the initial data package is validated. */}
       {visibleTabs.length > 0 && (
-        <nav className="page-tabs" role="tablist" aria-label="Employee request tools">
+        <nav className="page-tabs" role="tablist" aria-label="Employee workflows">
           {visibleTabs.map((tab) => (
             <button
               key={tab.id}
@@ -949,6 +1029,13 @@ function App() {
             flightCsvFileName={flightCsvFileName}
             flightCsvError={flightCsvError}
             loadFlightCsv={loadFlightCsv}
+          />
+        ) : activeTab === 'transfers' ? (
+          <TransfersPanel
+            groups={transferGroups}
+            workers={transferWorkers}
+            ready={ready}
+            onGroupsChange={setTransferGroups}
           />
         ) : null}
       </section>

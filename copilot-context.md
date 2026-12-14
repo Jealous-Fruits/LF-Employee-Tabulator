@@ -1,6 +1,6 @@
 # LF-Employee-Tabulator — Model Context
 
-Read this before you change code. It describes the system as it exists in the code. Where the code and the README disagree, the code (`form.js`, `src/`) is authoritative. Known drift is listed in §9.
+Read this before you change code. It describes the system as it exists in the code. Where the code and the README disagree, the source (`form/form.ts`, `src/`) is authoritative. Known drift is listed in §9.
 
 ## 1. What this is
 
@@ -12,10 +12,12 @@ Read this before you change code. It describes the system as it exists in the co
 ## 2. Repository map
 
 ```text
-form.js                                  Laserfiche bridge (plain JS, ~2.6k lines, runs in LFForm sandbox). Deployed separately from the app; CI does not publish it.
+form.js                                  Generated Laserfiche bridge output (ignored locally, deployed manually to the LF web editor; CI does not publish it).
+..\lf-form-builder\                      Local-only companion tool for building and making larger changes to form.js; this repository is never pushed to Git.
 .github/workflows/pages.yml              Build + deploy app to GitHub Pages on push to main (Node 22, npm ci, npm run build). No lint/test step.
 copilot-context.md                       This file.
 LF-Employee-Tabulator/                   The Vite app (all npm commands run here)
+  form/                                  TypeScript bridge source (form.ts); js-form.js is the JavaScript reference copy.
   README.md                              Product/field/role/deployment docs (partially stale, see §9)
   vite.config.ts                         base '/LF-Employee-Tabulator/' when GITHUB_ACTIONS is set, else '/'; React Compiler via @rolldown/plugin-babel
   src/main.tsx                           Mounts <App/>
@@ -33,6 +35,7 @@ LF-Employee-Tabulator/                   The Vite app (all npm commands run here
     EmployeeRequestsPanel.tsx            Grid container (Tabulator mounts into its ref)
   src/features/additionalWorkers/        model.ts (validation, payload, ROLE/PROGRAM option lists, MAX_WORKERS_PER_ADD=1000), AdditionalWorkersPanel.tsx
   src/features/approvals/                ApprovalsPanel.tsx (SeniorManager)
+  src/features/transfers/                TransfersPanel.tsx and model.ts (HR-only, in-memory transfer groups and unique worker-slot assignments)
   src/features/flightEntry/              csv.ts (RFC-ish CSV parser), useFlightCsv.ts, FlightEntryPanel.tsx (local-only demo)
   src/lib/dateTime.ts                    LF DateTime {dateStr, timeStr "hh:mm:ss AM"} ↔ grid "YYYY-MM-DD"/"HH:mm"
   src/lib/operationId.ts                 crypto.randomUUID save operation IDs
@@ -50,9 +53,10 @@ Run all commands from `LF-Employee-Tabulator/`:
 | Install | `npm ci` |
 | Dev server (sits in "Waiting for employee data" without the Laserfiche host) | `npm run dev` |
 | Type-check + production build (the CI gate) | `npm run build` |
-| Lint (TS/TSX only; `form.js` is outside the app and is never linted or type-checked) | `npm run lint` |
+| Lint the app and TypeScript bridge | `npm run lint` |
+| Type-check + emit the Laserfiche bridge | `npm run build:form` |
 
-- Run `node --test form.test.cjs` from the repository root for mocked-LFForm regression tests covering flight output writes, returning-request Role/Rate, and rollback. No app test suite is configured. Verify app changes with `npm run build` and `npm run lint`; neither checks `form.js`.
+- Run `npm run build:form` from `LF-Employee-Tabulator/` before `node --test form.test.cjs` from the repository root. Bridge regression tests cover output writes, returning-request Role/Rate, rollback, table conversion, and save retries. `npm test` runs the focused Request-status and Transfers model tests. The bridge output is generated locally and must be deployed manually.
 - End-to-end behavior can be exercised only inside the Laserfiche sandbox form.
 - The build warns about a chunk over 500 kB (Tabulator). This is expected.
 
@@ -127,27 +131,38 @@ After the initial valid init package, SeniorManagers land on the Approvals tab b
 | employee-requests | all | `employeeRequests` | Tabulator grid |
 | additional-workers | all | `additionalWorkers` | Read-only Current Requests (table 160) plus New Requests editor |
 | approvals | SeniorManager | `approvals` | Every row whose Request is exactly `Requested`, including negative-ID pending workers |
+| transfers | HR | — | In-memory groups; only Arrived, identified SAWP employees are assignable; not included in Save for Review |
 | flight-entry | HR | — | Local CSV preview; nothing is uploaded or saved |
 
-The bridge keeps its own allow-list (`TAB_DEFINITIONS` in form.js, keyed by save component with `saveEnabled` and roles). It rejects save components the role may not use. **Update both tab registries together.**
+The bridge keeps its own allow-list (`TAB_DEFINITIONS` in form.js, keyed by save component with `saveEnabled` and roles). It rejects save components the role may not use. Add bridge entries only for tabs that add or change a save component; the Transfers tab is local-only and has no bridge integration.
+
+**Transfers (HR):** Transfer groups are held only in App state and reset on reload. Spring groups are returning and require start/end dates; Season End groups are non-returning and require only a start date. Each group has 1-100 slots. Assignments are unique by employee number across groups and can be cleared or removed with their group. Candidates are deduplicated current rows with Request `Arrived`, a nonnegative employee number, and an eligible SAWP Work Program. This tab does not write Request status, enforce transfer approvals/completion, or participate in Save for Review; persistence and the Transfers workflow remain future work.
 
 **Request-status transitions** (`requestStatus.ts`; also documented in `request-status-matrix.md`):
 - Manager/SeniorManager:
-  - Blank → Requested
+  - Blank/Home → Requested
+  - Blank/Home → Request Return when employee Status is Active
   - Requested → Blank (also Cancel when the row is a negative-ID additional-worker request)
   - Arrived ↔ Request Return
+  - SeniorManager Approved → Management Refusal
 - HR:
-  - Requested → Approved, HR Refusal, Employee Refusal
   - Approved → Flight Booked, HR Refusal, Employee Refusal
-  - Flight Booked → Approved, Arrived, Flight Missed, Request Return
-  - Flight Missed → Approved
-  - Request Return → Approved
-- Booked statuses: `Flight Booked` and legacy `Return Flight Booked`. The legacy status is never offered as a transition.
+  - Flight Booked → Approved, Arrived, Flight Missed
+  - Flight Missed → Approved, Flight Booked, HR Refusal, Employee Refusal
+  - Request Return → Return Flight Booked
+  - Return Flight Booked → Request Return, Home
+- All roles may edit only records whose Work Program is `LMIA`, `Seasonal`, or contains `Temporary` (case-insensitive); other records are read-only.
+- For an Active employee with a blank saved Request status, the only Manager transition is `Request Return`, not `Requested`.
+- Managers cannot edit Approved requests; SeniorManagers can change their owned Approved requests to Management Refusal. HR flight-field edits are available in booked statuses (`Flight Booked` and `Return Flight Booked`).
+- Request-status choices are based on the status saved at the start of the current editing session. The saved status remains available to undo an unsaved change; a successful Save for Review establishes the next baseline and prevents chaining transitions before that save.
+- `Home` and Blank have the same starting transitions but remain distinct stored values until explicitly changed. The `Return Flight Booked` status is an active transition and a booked status.
+- Transfer statuses remain separate from this HR group-planning UI. `transferStatusCandidates` restricts candidates to HR and SAWP work programs, but does not authorize completion or enforce date-dependent approvals; the Requests tab does not expose those transitions.
 - Do Not Hire List matches override Request to `Do Not Hire` (`Do_Not_Hire: true`). That status cell is read-only for every role.
-- SeniorManager-authored `Requested` employee rows are promoted to `Approved` in the app payload and again by the bridge. New additional-worker requests are sent as `Approved` for SeniorManagers and `Pending` for Managers/HR. This is a submission transformation; the UI still uses the Manager transition matrix before save.
+- SeniorManager-authored `Requested` employee rows are promoted to `Approved` in the app payload and again by the bridge. After Save for Review acknowledgement, the displayed row and baseline become `Approved`. New additional-worker requests are sent as `Approved` for SeniorManagers and `Pending` for Managers/HR.
 
 **Cell editability** comes only from `isCellEditable` in `columns.ts`, and the grid also blocks edits while a save is in progress.
 - **Managers:**
+  - Cannot edit records whose Request status is `Approved`.
   - Need a nonblank User Name, and the row's Requester must equal it exactly after trimming. The one exception: on a non-negative row with a blank Request, a Manager may edit Request to start a request.
   - When a Manager sets Request to `Requested`, the app sets Requester to the current User Name locally.
   - On their own non-negative `Requested` rows, Managers edit Role (required to save), optional Rate, and Request.
@@ -158,11 +173,11 @@ The bridge keeps its own allow-list (`TAB_DEFINITIONS` in form.js, keyed by save
   - Request is editable per the transition table.
   - Gender is editable (M/F) only on negative-ID rows.
   - Flight number and flight-definition fields are editable only in booked statuses. Definition fields also require a flight number.
-  - Setting Request back to `Requested` clears the flight assignment.
 
 **Columns:**
 - Shared: Employee number, Full name, Work Program, Status, Request, Worksite, Requested date.
 - Every editable Role control and the employee-grid Role header filter use `config/workerRoles.ts`. Read-only Role displays (Approvals and Current Requests) remain text.
+- HR has a visible, read-only Role column.
 - The Work Program header filter is a dropdown derived from the distinct nonblank `Workprogram` values in the loaded rows; the default `All` option clears the filter.
 - HR adds Birthdate, Gender, Requester, Referrer, Rate (read-only), Flight number, Airline (select), Destination, Flight date, and Flight time. **HR's Origin column is hidden**, but Origin stays in the data and the save.
 - Managers add Requester, Role, and Rate, plus read-only Origin, Destination, Flight date, and Flight time. Managers see no flight number, carrier, Birthdate, or Gender.
@@ -259,8 +274,10 @@ The bridge keeps its own allow-list (`TAB_DEFINITIONS` in form.js, keyed by save
 - **Code style:**
   - App TypeScript: 2-space indent, single quotes, no semicolons, functional React with refs for integration bookkeeping and state for rendering.
   - Feature modules export pure helpers through a trailing `export { ... }` statement; panels use `export function`.
-  - `form.js`: double quotes, semicolons, Prettier-style wrapping.
+  - `form/form.ts`: double quotes, semicolons, Prettier-style wrapping.
   - Add comments sparingly.
+- The TypeScript form source belongs in `form/form.ts` and uses the local LFForm type definitions from `.reference/lf-form-builder/types`; its build emits only the script to the ignored repository-root `form.js`.
+- For substantial form changes, consult and use the sibling `..\lf-form-builder\` repository when helpful. It is a local-only tool and must never be pushed to Git; deploy the generated root `form.js` manually to the LF web editor.
 - Deployment order for breaking contract changes: deploy `form.js` to the Laserfiche form first, then push the app. Both sides keep v2/legacy aliases for this reason.
 
 ### Change checklists
@@ -298,7 +315,7 @@ The bridge keeps its own allow-list (`TAB_DEFINITIONS` in form.js, keyed by save
 
 - `App.tsx` owns the handshake, init normalization wiring, the grid lifecycle, save/retry, approvals, and workers. When you extract code, move cohesive stateful workflows into feature hooks and keep pure transforms in `features/*`. Don't split `form.js`.
 - Test coverage is limited to output-write regressions in `form.test.cjs`. Further targets include `requestStatus`, `isCellEditable`, `buildRequestRows`, `buildEmployeeRequestsInitData`, `toRequestPayload`, `buildTabSaveChanges`, `parseFlightCsv`, and `allocateTempEmployeeNumbers`.
-- CI only builds. It doesn't run lint or check `form.js`.
+- CI only builds the app. It doesn't run lint, build the TypeScript bridge, or test `form.js`.
 - Authorization is enforced only by client UI and bridge validation; there is no server-side check.
 - **Session-only state** (all of it is lost on reload; only approvals are restored, from table 183):
   - Review summary

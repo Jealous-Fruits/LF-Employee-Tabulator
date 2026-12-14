@@ -2,6 +2,7 @@ import type { UserRole } from './process/requestStatus'
 
 export type EmployeeRow = Record<string, unknown> & {
   __lfRowId: string
+  __originalRequestStatus?: string
 }
 
 export type RequestRow = EmployeeRow & {
@@ -69,6 +70,7 @@ export type PageTab =
   | 'employee-requests'
   | 'additional-workers'
   | 'approvals'
+  | 'transfers'
   | 'flight-entry'
 
 export type TabDefinition = {
