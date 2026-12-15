@@ -110,7 +110,7 @@ function isCellEditable(
     isManagerRole(role) &&
     field === 'Request_Status' &&
     !isAdditionalWorkerRequest &&
-    isHomeOrBlankRequestStatus(requestStatus)
+    (isHomeOrBlankRequestStatus(requestStatus) || requestStatus === 'Management Refusal')
   if (
     isManagerRole(role) &&
     (!userName.trim() ||
@@ -146,11 +146,7 @@ function isCellEditable(
     return isBooked
   }
   if (!isManagerRole(role)) return false
-  if (requestStatus === 'Arrived') return false
-  if (field === 'Farm') return Boolean(requestStatus)
-  if (field === 'Preferred_Arrival_By') {
-    return Boolean(requestStatus) && !isBooked
-  }
+  if (field === 'Farm' || field === 'Preferred_Arrival_By') return requestStatus === 'Requested'
   return false
 }
 
@@ -486,7 +482,22 @@ function requestColumns(
 
   return [
     { title: 'Employee number', field: 'Employee_Number', minWidth: 90, widthGrow: 0.7, editable: false },
-    { title: 'Full name', field: 'FullName', minWidth: 180, widthGrow: 1.6, editable: false },
+    {
+      title: 'Full name',
+      field: 'FullName',
+      minWidth: role === 'HR' ? 120 : 180,
+      widthGrow: role === 'HR' ? 1 : 1.6,
+      editable: false,
+      ...(role === 'HR' ? {
+        cssClass: 'hr-full-name',
+        variableHeight: true,
+        formatter: (cell: CellComponent) => {
+          const name = document.createElement('span')
+          name.textContent = String(cell.getValue() ?? '').replace(/,\s*/, ',\n')
+          return name
+        },
+      } : {}),
+    },
     {
       title: 'Work Program',
       field: 'Workprogram',

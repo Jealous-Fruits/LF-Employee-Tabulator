@@ -859,6 +859,11 @@
   white-space: nowrap;
 }
 
+.tabulator .tabulator-cell.hr-full-name {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
 .tabulator .tabulator-cell.is-editable {
   background-color: #fbf1ed;
   box-shadow: inset 0 0 0 1px #e7c7ba, inset 0 -2px 0 #c5866d;

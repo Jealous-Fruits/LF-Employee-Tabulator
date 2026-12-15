@@ -102,7 +102,9 @@ export function allowedRequestStatusTransitions(
       ? ['Request Return']
       : role === 'SeniorManager' && requestStatusForTransitions === 'Approved'
         ? ['Management Refusal']
-        : MANAGER_REQUEST_STATUS_TRANSITIONS[requestStatusForTransitions] ?? []
+        : requestStatusForTransitions === 'Management Refusal' && !isAdditionalWorkerRequest
+          ? ['Requested']
+          : MANAGER_REQUEST_STATUS_TRANSITIONS[requestStatusForTransitions] ?? []
     : HR_REQUEST_STATUS_TRANSITIONS[requestStatusForTransitions] ?? []
   return isManagerRole(role) &&
       isAdditionalWorkerRequest &&

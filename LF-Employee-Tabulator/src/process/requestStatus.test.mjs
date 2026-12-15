@@ -48,6 +48,17 @@ test('SeniorManagers may refuse Approved requests while Managers cannot edit the
   assert.deepEqual(allowedRequestStatusTransitions('Manager', 'Approved'), [])
 })
 
+test('managers can resubmit refused existing-employee requests', () => {
+  for (const role of ['Manager', 'SeniorManager']) {
+    assert.deepEqual(
+      allowedRequestStatusTransitions(role, 'Management Refusal', false, 'Active'),
+      ['Requested'],
+    )
+    assert.deepEqual(allowedRequestStatusTransitions(role, 'Management Refusal', true), [])
+  }
+  assert.deepEqual(allowedRequestStatusTransitions('HR', 'Management Refusal'), [])
+})
+
 test('SeniorManager request approvals are reflected in the saved status baseline', () => {
   assert.equal(requestStatusForSave('SeniorManager', 'Requested'), 'Approved')
   assert.equal(requestStatusForSave('Manager', 'Requested'), 'Requested')

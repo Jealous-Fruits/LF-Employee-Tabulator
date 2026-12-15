@@ -3,6 +3,7 @@ import type { UserRole } from './process/requestStatus'
 export type EmployeeRow = Record<string, unknown> & {
   __lfRowId: string
   __originalRequestStatus?: string
+  __originalRequester?: string
 }
 
 export type RequestRow = EmployeeRow & {

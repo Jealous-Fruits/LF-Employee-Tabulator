@@ -1063,7 +1063,10 @@ function normalizeSaveRequest(
     !String(request.Rate ?? "").trim() &&
     ["Approved", "Management Refusal"].includes(
       String(request.Request_Status ?? ""),
-    )
+    ) &&
+    !(role === "SeniorManager" &&
+      Object.hasOwn(request, "Requester") &&
+      String(request.Requester ?? "").trim() === readUserName().trim())
   ) {
     return {
       ...request,

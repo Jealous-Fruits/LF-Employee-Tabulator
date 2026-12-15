@@ -253,6 +253,7 @@ function App() {
             })
           }
           row.__originalRequestStatus = savedRequestStatus
+          row.__originalRequester = String(row.Requester ?? '')
           originalRows.current.set(row.__lfRowId, requestSnapshot(row))
           originalFlightRows.current.set(row.__lfRowId, flightSnapshot(row))
         }
@@ -609,6 +610,13 @@ function App() {
         )
       ) {
         row.update({ Requester: userName.current })
+      } else if (
+        field === 'Request_Status' &&
+        isManagerRole(role.current) &&
+        row.getData().__originalRequestStatus === 'Management Refusal' &&
+        row.getData().Request_Status === 'Management Refusal'
+      ) {
+        row.update({ Requester: row.getData().__originalRequester ?? '' })
       }
 
       const rowData = row.getData() as EmployeeRow

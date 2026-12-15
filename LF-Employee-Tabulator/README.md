@@ -37,6 +37,8 @@ The employee-request grid uses a role-specific view over shared employee/request
 
 The Current Status, Request Status, and Work Program header filters are dropdowns. The Work Program choices are derived from the values present in the loaded employee rows. The Worksite filter is also a dropdown, with the supplied worksite choices and a Blank option.
 
+In the HR grid, full names wrap after the comma to reduce the column width; filtering and saved data use the original name.
+
 The **Additional workers** tab separates read-only **Current Requests** from new requests entered in the app. Input requests use unique negative `Employee_Number` values; Managers can cancel only their own. New workers have a required Worksite, Role and Work Program; Rate is optional. First and Last Name must both be provided or both blank; when provided, Referrer and Phone Number or Email are also required. New workers receive a unique `T`-prefixed `Employee_Number` in the output set; existing pending-worker updates retain their negative identifier. Saved new-worker rows can be removed before form submission.
 
 The HR-only **Flight Entry** demo tab accepts a worker-flight CSV and displays the parsed values in a table using the first row as headers. Parsing happens locally in the browser; this proof of concept does not upload, join, or save the CSV data. Tabs remain hidden until the initial data package has been received and validated.
@@ -51,6 +53,10 @@ The HR-only **Transfers** tab creates in-memory Spring (Returning) and Season En
 `HR`, `Manager`, and `SeniorManager` are recognized roles. SeniorManager inherits Manager permissions and has an additional Approvals tab, which opens by default on initial page load. The tab lists requests whose status is `Requested`; Approve stages `Approved` and Deny stages `Management Refusal`. Decisions are written as complete rows in output set `211`. Employee numbers in the Do Not Hire List (root `186`) display Request status `Do Not Hire`; that status is read-only for every role. An absent or unknown role leaves the grid read-only and displays an error. The current Request status transition matrix is documented in [`src/process/request-status-matrix.md`](src/process/request-status-matrix.md) and implemented in `src/process/requestStatus.ts`.
 
 Managers can start a returning-employee request when Request is Blank or Home. For an employee with Status `Active` and a Blank or Home Request status, the only Manager/SeniorManager transition is `Request Return`, not `Requested`. A returning request requires a Role; Rate is optional. Only the matching nonblank Requester can edit an active request or cancel it. A Manager can cancel their own negative-ID additional-worker request with `Cancel`. SeniorManager-authored `Requested` statuses are saved as `Approved`; new additional-worker requests are `Approved` for SeniorManagers and `Requested` for Managers or HR. HR's arrival and return-flight transitions are documented in the matrix. Flight fields are editable for HR only in booked statuses; carrier, route, date, and time remain locked until a flight number is entered. Transfer statuses are not selectable in the Requests editor; the current Transfers panel is a local-only draft. Seasonal table backups and resets are administered outside the app.
+
+Any Manager or SeniorManager may resubmit an existing employee's `Management Refusal` as `Requested`, becoming the Requester. A different manager starts with a blank Rate. Worksite and Requested date are editable only while Request is `Requested`, subject to the existing ownership and Work Program restrictions.
+
+Resubmission requires the updated form bridge as well as the app; deploy the generated `form.js` to the Laserfiche form before deploying the app.
 
 The employee grid labels the employee's existing status as **Status** and the request workflow status as **Request**.
 

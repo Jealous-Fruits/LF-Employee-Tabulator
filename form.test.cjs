@@ -294,6 +294,60 @@ test("SeniorManager returning requests are submitted as Approved", () => {
   assert.equal(normalized.Request_Status, "Approved");
 });
 
+test("resubmitting a refused employee updates the requester and clears the previous rate", async () => {
+  for (const role of ["Manager", "SeniorManager"]) {
+    for (const existingOutput of [false, true]) {
+      const previous = {
+        Employee_Number: "100",
+        Request_Status: "Management Refusal",
+        Requester: "Previous Manager",
+        Role: "Field Hand",
+        Rate: 20,
+      };
+      const bridge = createBridge(undefined, role, {
+        inputRows: [previous],
+        outputRows: existingOutput ? [previous] : [],
+      });
+      const normalized = bridge.context.normalizeSaveRequest(
+        "employeeRequests",
+        {
+          Employee_Number: "100",
+          Request_Status: role === "SeniorManager" ? "Approved" : "Requested",
+          Requester: "Test User",
+          Role: "Field Hand",
+          Rate: "",
+        },
+        0,
+        3,
+        new Map(),
+        new Map([["100", 20]]),
+        role,
+      );
+      await bridge.context.appendEmployeeRequestsToOutputTable([normalized]);
+      assert.equal(bridge.outputRows[1].Requester, "Test User");
+      assert.equal(bridge.outputRows[1].Rate ?? "", "");
+      assert.equal(
+        bridge.outputRows[1].Request_Status,
+        role === "SeniorManager" ? "Approved" : "Requested",
+      );
+    }
+  }
+});
+
+test("SeniorManager decisions without a requester change preserve the previous rate", () => {
+  const bridge = createBridge(undefined, "SeniorManager");
+  const normalized = bridge.context.normalizeSaveRequest(
+    "employeeRequests",
+    { Employee_Number: "100", Request_Status: "Approved", Role: "Field Hand", Rate: "" },
+    0,
+    3,
+    new Map(),
+    new Map([["100", 20]]),
+    "SeniorManager",
+  );
+  assert.equal(normalized.Rate, 20);
+});
+
 test("Manager returning requests remain Requested", () => {
   const bridge = createBridge();
   const normalized = bridge.context.normalizeSaveRequest(

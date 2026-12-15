@@ -125,6 +125,7 @@ function buildRequestRows(
       Request_Status: requestStatus,
       Do_Not_Hire: isDoNotHire,
       __originalRequestStatus: requestStatus,
+      __originalRequester: requester,
       Farm: String(
         request.Farm ??
           request.Worksite ??
@@ -160,6 +161,12 @@ function toRequestPayload(
   return {
     Employee_Number: row.Employee_Number,
     FullName: row.FullName,
+    ...(isManagerRole(role) &&
+      !isPendingWorker &&
+      row.__originalRequestStatus === 'Management Refusal' &&
+      row.Request_Status === 'Requested'
+      ? { Requester: row.Requester ?? '' }
+      : {}),
     Gender: row.Gender ?? '',
     Workprogram: row.Workprogram ?? '',
     Worksite: isPendingWorker ? row.Farm : row.Worksite ?? row.Farm,

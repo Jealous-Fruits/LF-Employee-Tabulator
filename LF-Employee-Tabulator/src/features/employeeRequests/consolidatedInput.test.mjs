@@ -61,3 +61,91 @@ test('consolidated pending workers retain status, details and HR gender', async 
   assert.equal(employee.Flight_Date, '2027-03-01')
   assert.equal(employee.Flight_Time, '09:30')
 })
+
+test('refused employee requests can be claimed and edited only when requested', async (t) => {
+  const server = await createServer({
+    configFile: false,
+    server: { middlewareMode: true },
+    appType: 'custom',
+  })
+  t.after(() => server.close())
+  const { buildRequestRows, toRequestPayload } = await server.ssrLoadModule(
+    '/src/features/employeeRequests/data.ts',
+  )
+  const { isCellEditable } = await server.ssrLoadModule(
+    '/src/features/employeeRequests/columns.ts',
+  )
+  const [refused] = buildRequestRows([{
+    Employee_Number: '100',
+    Workprogram: 'LMIA',
+    Request_Status: 'Management Refusal',
+    Requester: 'Previous Manager',
+    Rate: '20',
+    Role: 'Field Hand',
+  }], [], 'Manager', 'New Manager')
+  assert.equal(refused.__originalRequester, 'Previous Manager')
+  assert.equal(refused.Rate, '')
+  assert.equal(isCellEditable('Manager', refused, 'Request_Status', true, 'New Manager'), true)
+  assert.equal(isCellEditable('Manager', refused, 'Request_Status', true, ''), false)
+  assert.equal(isCellEditable('Manager', { ...refused, Do_Not_Hire: true }, 'Request_Status', true, 'New Manager'), false)
+  assert.equal(isCellEditable('Manager', { ...refused, Workprogram: 'Canadian' }, 'Request_Status', true, 'New Manager'), false)
+  assert.equal(isCellEditable('Manager', { ...refused, Employee_Number: '-1' }, 'Request_Status', true, 'New Manager'), false)
+
+  const requested = { ...refused, Request_Status: 'Requested', Requester: 'New Manager' }
+  for (const role of ['Manager', 'SeniorManager']) {
+    for (const field of ['Role', 'Rate', 'Farm', 'Preferred_Arrival_By']) {
+      assert.equal(isCellEditable(role, requested, field, true, 'New Manager'), true)
+      assert.equal(isCellEditable(role, requested, field, true, 'Other Manager'), false)
+    }
+  }
+  assert.equal(toRequestPayload(requested, 'Manager').Rate, '')
+  assert.equal(toRequestPayload(requested, 'Manager').Requester, 'New Manager')
+  assert.equal(toRequestPayload(requested, 'SeniorManager').Requester, 'New Manager')
+  assert.equal(toRequestPayload(requested, 'SeniorManager').Request_Status, 'Approved')
+  assert.equal(toRequestPayload({ ...requested, __originalRequestStatus: 'Requested' }, 'Manager').Requester, undefined)
+  assert.equal(toRequestPayload(requested, 'HR').Requester, undefined)
+  for (const status of ['', 'Management Refusal', 'Approved', 'Arrived', 'Request Return', 'Flight Booked']) {
+    const row = { ...requested, Request_Status: status, __originalRequestStatus: status }
+    for (const field of ['Farm', 'Preferred_Arrival_By']) {
+      assert.equal(isCellEditable('Manager', row, field, true, 'New Manager'), false, `${status}: ${field}`)
+      assert.equal(isCellEditable('HR', row, field, true, 'New Manager'), false, `HR ${status}: ${field}`)
+    }
+  }
+})
+
+test('HR names wrap for display without changing names or manager columns', async (t) => {
+  const server = await createServer({
+    configFile: false,
+    server: { middlewareMode: true },
+    appType: 'custom',
+  })
+  t.after(() => server.close())
+  const { requestColumns } = await server.ssrLoadModule(
+    '/src/features/employeeRequests/columns.ts',
+  )
+  const nameColumn = (role) => requestColumns([], {}, role, new Map(), [])
+    .find((column) => column.field === 'FullName')
+  const hr = nameColumn('HR')
+  const manager = nameColumn('Manager')
+  assert.ok(hr.minWidth < manager.minWidth)
+  assert.equal(hr.variableHeight, true)
+  assert.equal(manager.formatter, undefined)
+
+  const originalDocument = globalThis.document
+  globalThis.document = { createElement: () => ({ textContent: '' }) }
+  t.after(() => {
+    if (originalDocument === undefined) delete globalThis.document
+    else globalThis.document = originalDocument
+  })
+
+  for (const [value, expected] of [
+    ['Diaz Rodriguez, Camila', 'Diaz Rodriguez,\nCamila'],
+    ['', ''],
+    ['Unformatted name', 'Unformatted name'],
+    ['<em>Example</em>, Ana', '<em>Example</em>,\nAna'],
+  ]) {
+    const cell = { getValue: () => value }
+    assert.equal(hr.formatter(cell).textContent, expected)
+    assert.equal(cell.getValue(), value)
+  }
+})

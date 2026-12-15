@@ -141,6 +141,7 @@ The bridge keeps its own allow-list (`TAB_DEFINITIONS` in form.js, keyed by save
 - Manager/SeniorManager:
   - Blank/Home → Requested
   - Blank/Home → Request Return when employee Status is Active
+  - Management Refusal → Requested for existing employees
   - Requested → Blank (also Cancel when the row is a negative-ID additional-worker request)
   - Arrived ↔ Request Return
   - SeniorManager Approved → Management Refusal
@@ -162,11 +163,10 @@ The bridge keeps its own allow-list (`TAB_DEFINITIONS` in form.js, keyed by save
 **Cell editability** comes only from `isCellEditable` in `columns.ts`, and the grid also blocks edits while a save is in progress.
 - **Managers:**
   - Cannot edit records whose Request status is `Approved`.
-  - Need a nonblank User Name, and the row's Requester must equal it exactly after trimming. The one exception: on a non-negative row with a blank Request, a Manager may edit Request to start a request.
+  - Need a nonblank User Name, and the row's Requester must equal it exactly after trimming. On a non-negative row with a blank, Home, or Management Refusal Request, a Manager may edit Request to start or resubmit a request.
   - When a Manager sets Request to `Requested`, the app sets Requester to the current User Name locally.
   - On their own non-negative `Requested` rows, Managers edit Role (required to save), optional Rate, and Request.
-  - Worksite (`Farm`) is editable when Request is nonblank.
-  - Preferred date is editable when Request is nonblank and the row is not booked. Its minimum is tomorrow.
+  - Worksite (`Farm`) and Preferred date are editable only when Request is `Requested`. The date minimum is tomorrow.
   - When Request is `Arrived`, only Request itself (→ Request Return) is editable.
 - **HR:**
   - Request is editable per the transition table.
@@ -183,6 +183,7 @@ The bridge keeps its own allow-list (`TAB_DEFINITIONS` in form.js, keyed by save
 
 **Visibility rules (applied during data normalization, not CSS):**
 - Managers see Rate only on rows where they are the Requester; otherwise Rate is blanked in `buildRequestRows`.
+- A different Manager resubmitting a refused existing-employee request becomes its Requester and starts with a blank Rate. The bridge preserves that blank on SeniorManager resubmission rather than restoring the previous Rate.
 - For pending requests, details (name, worksite, role, rate, contact) are blanked unless the Manager is the Requester. Requester and Status remain visible.
 - Birthdate and Gender are joined from PII **for HR only**. The bridge doesn't send PII to other roles.
 
