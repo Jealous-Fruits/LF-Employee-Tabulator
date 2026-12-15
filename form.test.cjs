@@ -5,11 +5,79 @@ const vm = require("node:vm");
 
 const source = readFileSync(require.resolve("./form.js"), "utf8");
 
-function createBridge(failingFieldId, userRole = "") {
+const OUTPUT_COLUMNS = [
+  ["Employee_Number", "SingleLine"],
+  ["Request_Status", "SingleLine"],
+  ["Requester", "SingleLine"],
+  ["Referrer", "SingleLine"],
+  ["Requested_WorkProgram", "SingleLine"],
+  ["Farm", "SingleLine"],
+  ["Role", "SingleLine"],
+  ["Rate", "Number"],
+  ["Requested_Arrival", "DateTime"],
+  ["First_Name", "SingleLine"],
+  ["Last_Name", "SingleLine"],
+  ["Phone_Number", "SingleLine"],
+  ["Email", "SingleLine"],
+  ["Flight_Number", "SingleLine"],
+  ["Flight_Carrier", "SingleLine"],
+  ["Flight_Origin", "SingleLine"],
+  ["Flight_Destination", "SingleLine"],
+  ["Flight_Date", "DateTime"],
+  ["TransferGroupID", "SingleLine"],
+  ["Gender", "SingleLine"],
+];
+
+function createBridge(failingFieldId, userRole = "", options = {}) {
   const writes = [];
-  const addedRows = [];
-  const deletedRows = [];
+  const addedSets = [];
+  const deletedSets = [];
   const messageListeners = [];
+  const outputRows = [{}, ...(options.outputRows ?? [])].map((row) => ({ ...row }));
+  const inputRows = (options.inputRows ?? [{
+    Employee_Number: "100",
+    Request_Status: "Requested",
+    Requester: "Original Requester",
+    Requested_WorkProgram: "Canadian",
+    Farm: "South",
+    Role: "Field Hand",
+    Rate: "17.50",
+    Requested_Arrival: { dateStr: "2027-01-03" },
+    First_Name: "Input",
+    Last_Name: "Worker",
+    Phone_Number: "555-0101",
+    Email: "input@example.test",
+    Flight_Date: { dateStr: "2027-01-04", timeStr: "09:00:00 AM" },
+    Gender: "F",
+  }]).map((row) => ({ ...row }));
+  const outputColumns = OUTPUT_COLUMNS.map(([label, type], index) => ({
+    label: options.outputLabelOverrides?.[label] ?? label,
+    type: options.outputTypeOverrides?.[label] ?? type,
+    fieldId: 2110 + index,
+  }));
+  const inputColumns = OUTPUT_COLUMNS.map(([label, type], index) => ({
+    label: options.inputLabelOverrides?.[label] ?? label,
+    type: options.inputTypeOverrides?.[label] ?? type,
+    fieldId: 1900 + index,
+  }));
+  const records = (rows, columns) => rows.map((row) =>
+    Object.fromEntries(columns.map(({ label, type, fieldId }) => [
+      `field-${fieldId}`,
+      {
+        fieldId,
+        settings: {
+          label,
+          attributeName: label.replace(/[^a-z0-9]/gi, ""),
+          componentType: type,
+        },
+        data: row[label] ?? "",
+      },
+    ])),
+  );
+  const outputFieldLabels = new Map(
+    outputColumns.map(({ label, fieldId }) => [fieldId, label]),
+  );
+  let failureUsed = false;
   const context = vm.createContext({
     console: { info() {}, warn() {}, error() {}, debug() {} },
     setInterval() { return 1; },
@@ -26,27 +94,63 @@ function createBridge(failingFieldId, userRole = "") {
     LFForm: {
       onFormSubmission() {},
       onFieldChange() {},
+      onLookupDone() {},
       getFieldValues({ fieldId }) {
         if (fieldId === 110) return userRole;
-        if (fieldId !== 71) return "";
-        return [{
-          employeeNumber: {
-            fieldId: 72,
-            settings: { label: "EmployeeNumber" },
-            data: "100",
-          },
-        }];
+        if (fieldId === 171) return "Test User";
+        if (fieldId === 190) return records(inputRows, inputColumns);
+        if (fieldId === 211) return records(outputRows, outputColumns);
+        const startupFields = {
+          93: [9301, "EmployeeNumber"],
+          186: [187, "EmployeeNumber"],
+          123: [1231, "EmployeeNumber"],
+          124: [1241, "EmployeeNumber"],
+          111: [1111, "Worksite"],
+        };
+        if (startupFields[fieldId]) {
+          const [componentId, label] = startupFields[fieldId];
+          return [{
+            field: {
+              fieldId: componentId,
+              settings: { label, attributeName: label, componentType: "SingleLine" },
+              data: fieldId === 186 ? "101" : "",
+            },
+          }];
+        }
+        return "";
       },
-      async addRow(selector, count) {
-        addedRows.push({ ...selector, count });
+      async addSet(selector, count) {
+        addedSets.push({ ...selector, count });
+        for (let index = 0; index < count; index++) outputRows.push({});
+        return { success: true };
       },
       async setFieldValues(selector, value) {
         assert.ok(Number.isInteger(selector.fieldId), "Undefined output field ID");
         writes.push({ ...selector, value: JSON.parse(JSON.stringify(value)) });
-        if (selector.fieldId === failingFieldId) throw new Error("Write failed");
+        if (selector.fieldId === options.failedResponseFieldId) {
+          return { success: false, error: "Rejected by test" };
+        }
+        if (
+          selector.fieldId === failingFieldId &&
+          (!options.failOnce || !failureUsed)
+        ) {
+          failureUsed = true;
+          throw new Error("Write failed");
+        }
+        const label = outputFieldLabels.get(selector.fieldId);
+        if (options.ignoreClearFieldId === selector.fieldId &&
+            (value === "" || (value && value.dateStr === ""))) {
+          return { success: true };
+        }
+        if (label) outputRows[selector.index][label] = value;
+        return { success: true };
       },
-      async deleteRow(selector, index) {
-        deletedRows.push({ ...selector, index });
+      async deleteSet(selector, ...indices) {
+        deletedSets.push({ ...selector, indices });
+        for (const index of indices.sort((left, right) => right - left)) {
+          outputRows.splice(index, 1);
+        }
+        return { success: true };
       },
     },
   });
@@ -55,8 +159,20 @@ function createBridge(failingFieldId, userRole = "") {
     "({ FIELD_IDS, DATA_COMPONENTS })",
     context,
   );
-  return { context, writes, addedRows, deletedRows, messageListeners };
+  return {
+    context,
+    writes,
+    addedSets,
+    deletedSets,
+    outputRows,
+    messageListeners,
+    outputColumns,
+  };
 }
+
+const outputFieldId = (label) =>
+  OUTPUT_COLUMNS.find(([columnLabel]) => columnLabel === label) &&
+  2110 + OUTPUT_COLUMNS.findIndex(([columnLabel]) => columnLabel === label);
 
 const request = {
   Employee_Number: "101",
@@ -74,27 +190,40 @@ const request = {
   FullName: "Example Worker",
 };
 
-test("HR flight saves write only current request and flight fields", async () => {
+test("HR flight saves add one output set with dynamically discovered fields", async () => {
   const bridge = createBridge();
   const changes = { employeeRequests: { requests: [request] } };
   const operation = bridge.context.getSaveOperation("hr-flight", changes);
-  const result = await bridge.context.writeSaveComponents(changes, operation, "HR");
+  const result = await bridge.context.writeSaveComponents(changes, operation);
 
   assert.equal(result.components.employeeRequests, 1);
-  assert.deepEqual(bridge.addedRows, [{ fieldId: 71, count: 1 }]);
-  assert.deepEqual(bridge.writes, [
-    { fieldId: 72, index: 1, value: "101" },
-    { fieldId: 74, index: 1, value: "Flight Booked" },
-    { fieldId: 75, index: 1, value: "North" },
-    { fieldId: 76, index: 1, value: request.Preferred_Arrival_By },
-    { fieldId: 77, index: 1, value: "AC123" },
-    { fieldId: 113, index: 1, value: "Air Canada" },
-    { fieldId: 114, index: 1, value: "YVR" },
-    { fieldId: 115, index: 1, value: "YLW" },
-    { fieldId: 116, index: 1, value: request.Flight_DateTime },
-    { fieldId: 182, index: 1, value: "18.00" },
-  ]);
-  assert.deepEqual(bridge.deletedRows, []);
+  assert.deepEqual(bridge.addedSets, [{ fieldId: 211, count: 1 }]);
+  assert.deepEqual(
+    bridge.writes.map(({ fieldId, index, value }) => ({
+      label: OUTPUT_COLUMNS[fieldId - 2110][0],
+      index,
+      value,
+    })),
+    [
+      { label: "Employee_Number", index: 1, value: "101" },
+      { label: "Request_Status", index: 1, value: "Flight Booked" },
+      { label: "Requester", index: 1, value: "Test User" },
+      { label: "Farm", index: 1, value: "North" },
+      { label: "Role", index: 1, value: "Field Hand" },
+      { label: "Rate", index: 1, value: 18 },
+      {
+        label: "Requested_Arrival",
+        index: 1,
+        value: { ...request.Preferred_Arrival_By, timeStr: "" },
+      },
+      { label: "Flight_Number", index: 1, value: "AC123" },
+      { label: "Flight_Carrier", index: 1, value: "Air Canada" },
+      { label: "Flight_Origin", index: 1, value: "YVR" },
+      { label: "Flight_Destination", index: 1, value: "YLW" },
+      { label: "Flight_Date", index: 1, value: request.Flight_DateTime },
+    ],
+  );
+  assert.deepEqual(bridge.deletedSets, []);
 });
 
 for (const role of ["Manager", "SeniorManager"]) {
@@ -113,16 +242,24 @@ for (const role of ["Manager", "SeniorManager"]) {
       employeeRequests: { requests: [normalizedRequest] },
     };
     const operation = bridge.context.getSaveOperation(role, changes);
-    await bridge.context.writeSaveComponents(changes, operation, role);
+    await bridge.context.writeSaveComponents(changes, operation);
 
     assert.deepEqual(
-      bridge.writes.filter(({ fieldId }) => fieldId === 188 || fieldId === 182),
+      bridge.writes
+        .filter(({ fieldId }) =>
+          [outputFieldId("Rate"), outputFieldId("Role")].includes(fieldId)
+        )
+        .map(({ fieldId, index, value }) => ({
+          label: OUTPUT_COLUMNS[fieldId - 2110][0],
+          index,
+          value,
+        })),
       [
-        { fieldId: 182, index: 1, value: "" },
-        { fieldId: 188, index: 1, value: "Field Hand" },
+        { label: "Role", index: 1, value: "Field Hand" },
       ],
     );
-    assert.deepEqual(bridge.deletedRows, []);
+    assert.equal(bridge.outputRows[1].Rate, undefined);
+    assert.deepEqual(bridge.deletedSets, []);
   });
 }
 
@@ -174,8 +311,8 @@ test("Manager returning requests remain Requested", () => {
 
 for (const [role, expectedStatus] of [
   ["SeniorManager", "Approved"],
-  ["Manager", "Pending"],
-  ["HR", "Pending"],
+  ["Manager", "Requested"],
+  ["HR", "Requested"],
 ]) {
   test(`${role} new-worker requests are submitted as ${expectedStatus}`, () => {
     const bridge = createBridge();
@@ -198,26 +335,66 @@ for (const [role, expectedStatus] of [
   });
 }
 
-test("pending-worker flight-only writes exclude hiring fields", async () => {
-  const bridge = createBridge();
-  const saved = await bridge.context.appendEmployeeRequestsToOutputTable(
-    [{ ...request, Employee_Number: "-1" }],
-    true,
-  );
-  assert.equal(saved, 1);
-  assert.deepEqual(
-    bridge.writes.map(({ fieldId }) => fieldId),
-    [72, 77, 113, 114, 115, 116],
-  );
+test("pending-worker updates retain negative IDs and write Gender with flight data", async () => {
+  const bridge = createBridge(undefined, "HR", { inputRows: [{
+    Employee_Number: "-1",
+    Request_Status: "Approved",
+    Farm: "North",
+    Role: "Field Hand",
+    Requested_WorkProgram: "Temporary (SAWP-MEX)",
+    Gender: "M",
+  }] });
+  const { changes } = bridge.context.normalizeSaveComponents({
+    schemaVersion: 3,
+    changes: { employeeRequests: { requests: [{
+      ...request, Employee_Number: "-1", Gender: "F",
+      WorkProgram: "Temporary (SAWP-MEX)",
+    }] } },
+  });
+  const operation = bridge.context.getSaveOperation("pending-flight", changes);
+  const saved = await bridge.context.writeSaveComponents(changes, operation);
+  assert.equal(saved.components.employeeRequests, 1);
+  assert.deepEqual(bridge.addedSets, [{ fieldId: 211, count: 1 }]);
+  assert.equal(bridge.outputRows[1].Employee_Number, "-1");
+  assert.equal(bridge.outputRows[1].Gender, "F");
+  assert.equal(bridge.outputRows[1].Flight_Number, "AC123");
+  assert.equal(bridge.outputRows[1].Request_Status, "Flight Booked");
+  assert.deepEqual(bridge.deletedSets, []);
 });
 
-test("failed flight writes still roll back the appended row", async () => {
-  const bridge = createBridge(116);
+test("HR may clear pending-worker Gender while Manager saves preserve it", () => {
+  const source = new Map([["-1", {
+    Worksite: "North", Role: "Field Hand", WorkProgram: "Temporary", Gender: "F",
+  }]]);
+  const pending = { Employee_Number: "-1", Gender: "" };
+  for (const [role, expected] of [["HR", ""], ["Manager", "F"]]) {
+    const bridge = createBridge(undefined, role);
+    const result = bridge.context.normalizeSaveRequest(
+      "employeeRequests", pending, 0, 3, source, new Map(), role,
+    );
+    assert.equal(result.Gender, expected);
+  }
+});
+
+test("failed output writes roll back the newly added set", async () => {
+  const bridge = createBridge(outputFieldId("Flight_Destination"));
   await assert.rejects(
     bridge.context.appendEmployeeRequestsToOutputTable([request]),
     /Write failed/,
   );
-  assert.deepEqual(bridge.deletedRows, [{ fieldId: 71, index: 1 }]);
+  assert.deepEqual(bridge.deletedSets, [{ fieldId: 211, indices: [1] }]);
+  assert.equal(bridge.outputRows.length, 1);
+});
+
+test("LFForm setter failure responses trigger rollback rather than success", async () => {
+  const bridge = createBridge(undefined, "", {
+    failedResponseFieldId: outputFieldId("Flight_Destination"),
+  });
+  await assert.rejects(
+    bridge.context.appendEmployeeRequestsToOutputTable([request]),
+    /LFForm setFieldValues\(flightdestination\) failed: Rejected by test/,
+  );
+  assert.deepEqual(bridge.deletedSets, [{ fieldId: 211, indices: [1] }]);
 });
 
 test("additional-worker requests accept an omitted rate", () => {
@@ -234,7 +411,297 @@ test("additional-worker requests accept an omitted rate", () => {
   );
 
   assert.equal(normalized.Rate, "");
-  assert.equal(normalized.Status, "Pending");
+  assert.equal(normalized.Status, "Requested");
+});
+
+test("nonblank Rate values are written as numbers", async () => {
+  const bridge = createBridge();
+  await bridge.context.appendEmployeeRequestsToOutputTable([{
+    Employee_Number: "101",
+    Rate: "18.25",
+  }]);
+
+  const rateWrite = bridge.writes.find(
+    ({ fieldId }) => fieldId === outputFieldId("Rate"),
+  );
+  assert.equal(rateWrite.value, 18.25);
+  assert.equal(typeof rateWrite.value, "number");
+});
+
+test("blank optional numeric and DateTime fields stay blank without sentinel writes", async () => {
+  const bridge = createBridge();
+  await bridge.context.appendEmployeeRequestsToOutputTable([{
+    Employee_Number: "101",
+    Rate: "",
+    Requested_Arrival: "",
+    Flight_DateTime: "",
+  }]);
+
+  assert.equal(bridge.outputRows[1].Rate, undefined);
+  assert.equal(bridge.outputRows[1].Requested_Arrival, undefined);
+  assert.equal(bridge.outputRows[1].Flight_Date, undefined);
+  assert.ok(!bridge.writes.some(({ value }) => value === 0 || value === "1900-01-01"));
+});
+
+test("repeated saves clear nonblank numeric and DateTime fields", async () => {
+  const bridge = createBridge(undefined, "HR", { outputRows: [{
+    Employee_Number: "100", Rate: 18,
+    Requested_Arrival: { dateStr: "2027-01-03" },
+    Flight_Date: { dateStr: "2027-01-04", timeStr: "09:00:00 AM" },
+  }] });
+  const clear = {
+    Employee_Number: "100", Rate: "", Requested_Arrival: "", Flight_DateTime: "",
+  };
+  await bridge.context.appendEmployeeRequestsToOutputTable([clear]);
+  assert.equal(bridge.outputRows[1].Rate, "");
+  assert.deepEqual(JSON.parse(JSON.stringify(bridge.outputRows[1].Requested_Arrival)), {
+    dateStr: "", timeStr: "",
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(bridge.outputRows[1].Flight_Date)), {
+    dateStr: "", timeStr: "",
+  });
+  const writeCount = bridge.writes.length;
+  await bridge.context.appendEmployeeRequestsToOutputTable([clear]);
+  assert.equal(bridge.writes.length, writeCount);
+});
+
+test("ignored numeric or DateTime clears fail and roll back other writes", async () => {
+  for (const [label, clear] of [
+    ["Rate", { Rate: "" }],
+    ["Flight_Date", { Flight_DateTime: "" }],
+  ]) {
+    const bridge = createBridge(undefined, "HR", {
+      ignoreClearFieldId: outputFieldId(label),
+      outputRows: [{
+        Employee_Number: "100", Request_Status: "Approved", Rate: 18,
+        Flight_Date: { dateStr: "2027-01-04", timeStr: "09:00:00 AM" },
+      }],
+    });
+    await assert.rejects(bridge.context.appendEmployeeRequestsToOutputTable([{
+      Employee_Number: "100", Request_Status: "Flight Booked", ...clear,
+    }]), /Laserfiche did not clear output field/);
+    assert.equal(bridge.outputRows[1].Request_Status, "Approved");
+  }
+});
+
+test("new worker rows receive unique T IDs and remain removable by local IDs", async () => {
+  const bridge = createBridge();
+  const worker = bridge.context.normalizeAdditionalWorkerRequest(
+    {
+      Employee_Number: "-2",
+      Worksite: "North",
+      Role: "Field Hand",
+      WorkProgram: "Canadian",
+      FirstName: "Ava",
+      LastName: "Worker",
+      Referrer: "Test User",
+      PhoneNumber: "555-0102",
+    },
+    0,
+    3,
+  );
+  await bridge.context.appendAdditionalWorkerRequestsToOutputTable([worker]);
+
+  assert.equal(bridge.outputRows[1].Employee_Number, "T1");
+  assert.equal(bridge.outputRows[1].Request_Status, "Requested");
+  assert.equal(bridge.outputRows[1].Requester, "Test User");
+  await bridge.context.appendAdditionalWorkerRequestsToOutputTable([worker]);
+  assert.equal(bridge.addedSets.length, 1);
+  assert.equal(bridge.outputRows[1].Employee_Number, "T1");
+  assert.equal(await bridge.context.removeTemporaryWorkerRows(["-2"]), 1);
+  assert.deepEqual(bridge.deletedSets, [{ fieldId: 211, indices: [1] }]);
+  assert.equal(bridge.outputRows.length, 1);
+});
+
+test("HR flight edits preserve existing Requester and TransferGroupID", async () => {
+  const bridge = createBridge(undefined, "HR", {
+    outputRows: [{
+      Employee_Number: "100",
+      Requester: "Original Requester",
+      TransferGroupID: "Keep",
+      Flight_Number: "OLD",
+    }],
+  });
+  await bridge.context.appendEmployeeRequestsToOutputTable([{
+    Employee_Number: "100",
+    Flight_Number: "AC456",
+    Flight_DateTime: { dateStr: "2027-01-05", timeStr: "11:30:00 AM" },
+  }]);
+
+  assert.deepEqual(bridge.addedSets, []);
+  assert.equal(bridge.outputRows[1].Employee_Number, "100");
+  assert.equal(bridge.outputRows[1].Requester, "Original Requester");
+  assert.equal(bridge.outputRows[1].TransferGroupID, "Keep");
+  assert.equal(bridge.outputRows[1].Flight_Number, "AC456");
+  assert.deepEqual(JSON.parse(JSON.stringify(bridge.outputRows[1].Flight_Date)), {
+    dateStr: "2027-01-05",
+    timeStr: "11:30:00 AM",
+  });
+});
+
+test("first upsert of an input employee carries forward original fields", async () => {
+  const bridge = createBridge();
+  await bridge.context.appendEmployeeRequestsToOutputTable([{
+    Employee_Number: "100",
+    Flight_Number: "AC456",
+  }]);
+
+  assert.equal(bridge.outputRows[1].Requester, "Original Requester");
+  assert.equal(bridge.outputRows[1].Request_Status, "Requested");
+  assert.equal(bridge.outputRows[1].Farm, "South");
+  assert.equal(bridge.outputRows[1].Role, "Field Hand");
+  assert.equal(bridge.outputRows[1].Gender, "F");
+  assert.equal(bridge.outputRows[1].Flight_Number, "AC456");
+});
+
+test("employee payload placeholders do not erase input-only request fields", async () => {
+  const bridge = createBridge(undefined, "HR", { inputRows: [{
+    Employee_Number: "100", Referrer: "Keep Referrer", Requested_WorkProgram: "Requested",
+    First_Name: "Input", Last_Name: "Worker", Phone_Number: "555-0101",
+    Email: "input@example.test", Gender: "F", TransferGroupID: "G1",
+  }] });
+  await bridge.context.appendEmployeeRequestsToOutputTable([{
+    Employee_Number: "100", Workprogram: "Actual", Referrer: "", FirstName: "",
+    LastName: "", PhoneNumber: "", Email: "", Gender: "", Flight_Number: "AC456",
+  }]);
+  const output = bridge.outputRows[1];
+  assert.equal(output.Requested_WorkProgram, "Requested");
+  assert.equal(output.Referrer, "Keep Referrer");
+  assert.equal(output.First_Name, "Input");
+  assert.equal(output.Last_Name, "Worker");
+  assert.equal(output.Phone_Number, "555-0101");
+  assert.equal(output.Email, "input@example.test");
+  assert.equal(output.Gender, "F");
+  assert.equal(output.TransferGroupID, "G1");
+});
+
+test("failed upserts restore changed values on existing sets", async () => {
+  const bridge = createBridge(outputFieldId("Flight_Number"), "HR", {
+    failOnce: true,
+    outputRows: [{
+      Employee_Number: "100",
+      Request_Status: "Requested",
+      Flight_Number: "OLD",
+      Requester: "Original Requester",
+    }],
+  });
+  await assert.rejects(
+    bridge.context.appendEmployeeRequestsToOutputTable([{
+      Employee_Number: "100",
+      Request_Status: "Flight Booked",
+      Flight_Number: "NEW",
+    }]),
+    /Write failed/,
+  );
+
+  assert.equal(bridge.outputRows[1].Request_Status, "Requested");
+  assert.equal(bridge.outputRows[1].Flight_Number, "OLD");
+  assert.deepEqual(bridge.addedSets, []);
+  assert.deepEqual(bridge.deletedSets, []);
+});
+
+test("blank template remains while removals shift later set indexes", async () => {
+  const bridge = createBridge();
+  const worker = (Employee_Number) => ({
+    Employee_Number,
+    Worksite: "North",
+    Role: "Field Hand",
+    WorkProgram: "Canadian",
+  });
+  await bridge.context.appendAdditionalWorkerRequestsToOutputTable([
+    worker("-1"),
+    worker("-2"),
+  ]);
+  assert.equal(bridge.outputRows[0].Employee_Number, undefined);
+  assert.equal(bridge.outputRows[1].Employee_Number, "T1");
+  assert.equal(bridge.outputRows[2].Employee_Number, "T2");
+
+  await bridge.context.removeTemporaryWorkerRows(["-1"]);
+  assert.equal(bridge.outputRows.length, 2);
+  assert.equal(bridge.outputRows[0].Employee_Number, undefined);
+  assert.equal(bridge.outputRows[1].Employee_Number, "T2");
+  await bridge.context.removeTemporaryWorkerRows(["-2"]);
+  assert.equal(bridge.outputRows.length, 1);
+  assert.deepEqual(bridge.deletedSets, [
+    { fieldId: 211, indices: [1] },
+    { fieldId: 211, indices: [1] },
+  ]);
+});
+
+test("negative employee updates prefer Request_Status over legacy Status", async () => {
+  const bridge = createBridge();
+  const normalized = bridge.context.normalizeSaveRequest(
+    "employeeRequests",
+    {
+      Employee_Number: "-7",
+      Request_Status: "Flight Booked",
+      Status: "Pending",
+      Worksite: "North",
+      Role: "Field Hand",
+      WorkProgram: "Canadian",
+    },
+    0,
+    3,
+    new Map(),
+    new Map(),
+    "HR",
+  );
+  await bridge.context.appendEmployeeRequestsToOutputTable([normalized]);
+
+  assert.equal(bridge.outputRows[1].Employee_Number, "-7");
+  assert.equal(bridge.outputRows[1].Request_Status, "Flight Booked");
+});
+
+test("approvals upsert the full input row and restore decisions from output sets", async () => {
+  const bridge = createBridge();
+  const changes = {
+    approvals: {
+      requests: [{ Employee_Number: "100", Status: "Approved" }],
+    },
+  };
+  const operation = bridge.context.getSaveOperation("approval-1", changes);
+  await bridge.context.writeSaveComponents(changes, operation);
+
+  assert.equal(bridge.outputRows[1].Employee_Number, "100");
+  assert.equal(bridge.outputRows[1].Request_Status, "Approved");
+  assert.equal(bridge.outputRows[1].Requester, "Original Requester");
+  assert.equal(bridge.outputRows[1].Farm, "South");
+  assert.equal(bridge.outputRows[1].Gender, "F");
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(bridge.context.readApprovalDecisions())),
+    { 100: "Approved" },
+  );
+});
+
+test("set schemas require exact labels and matching Number/DateTime types", () => {
+  const mismatchedLabels = createBridge(undefined, "", {
+    outputLabelOverrides: { Gender: "Sex" },
+  });
+  assert.throws(
+    () => mismatchedLabels.context.readOutputEmployeeNumbers(),
+    /exactly matching column labels and component types/,
+  );
+
+  const mismatchedType = createBridge(undefined, "", {
+    inputTypeOverrides: { Rate: "SingleLine" },
+  });
+  assert.throws(
+    () => mismatchedType.context.readManagementRows(),
+    /must have component type Number/,
+  );
+});
+
+test("work-program typo label maps dynamically when both set roots match", async () => {
+  const bridge = createBridge(undefined, "", {
+    inputLabelOverrides: { Requested_WorkProgram: "Requested_WorkProgra" },
+    outputLabelOverrides: { Requested_WorkProgram: "Requested_WorkProgra" },
+  });
+  await bridge.context.appendEmployeeRequestsToOutputTable([{
+    Employee_Number: "-1",
+    WorkProgram: "Seasonal",
+  }]);
+
+  assert.equal(bridge.outputRows[1].Requested_WorkProgra, "Seasonal");
 });
 
 test("loading progress adds HR-only data and reports received components", () => {
@@ -265,14 +732,14 @@ test("loading progress adds HR-only data and reports received components", () =>
   );
 });
 
-test("Do Not Hire readiness listens to field 187 rather than table 186", () => {
+test("Do Not Hire reads employee numbers from root 186 metadata", () => {
   const bridge = createBridge();
-  const { DATA_COMPONENTS, FIELD_IDS } = bridge.context.__bridgeConstants;
-  const component = DATA_COMPONENTS.doNotHireList;
-
-  assert.equal(component.table, 186);
-  assert.equal(component.ready, 187);
-  assert.equal(FIELD_IDS.doNotHireList.employeeNumber, 187);
+  const { DATA_COMPONENTS } = bridge.context.__bridgeConstants;
+  assert.equal(DATA_COMPONENTS.doNotHireList.table, 186);
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(bridge.context.readDoNotHireEmployeeNumbers())),
+    ["101"],
+  );
 });
 
 test("table conversion preserves field metadata and filters blank rows", () => {
@@ -310,13 +777,13 @@ test("retrying a save skips completed writes and rejects a different payload", a
   const bridge = createBridge();
   const changes = { employeeRequests: { requests: [request] } };
   const operation = bridge.context.getSaveOperation("retry-1", changes);
-  await bridge.context.writeSaveComponents(changes, operation, "HR");
+  await bridge.context.writeSaveComponents(changes, operation);
   const writeCount = bridge.writes.length;
 
   const retry = bridge.context.getSaveOperation("retry-1", changes);
-  await bridge.context.writeSaveComponents(changes, retry, "HR");
+  await bridge.context.writeSaveComponents(changes, retry);
   assert.equal(bridge.writes.length, writeCount);
-  assert.equal(bridge.addedRows.length, 1);
+  assert.equal(bridge.addedSets.length, 1);
   assert.throws(
     () => bridge.context.getSaveOperation("retry-1", { employeeRequests: { requests: [] } }),
     /cannot be reused with different changes/,

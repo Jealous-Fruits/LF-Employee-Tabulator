@@ -43,6 +43,7 @@ export type CurrentWorkerRequest = {
   FirstName: string
   LastName: string
   Status: string
+  Gender: string
   Referrer: string
   PhoneNumber: string
   Email: string

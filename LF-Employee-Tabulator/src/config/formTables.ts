@@ -46,6 +46,31 @@ const FORM_TABLE_SCHEMAS = {
       { field: 'Workprogram', labels: ['WorkProgram'] },
     ],
   },
+  managementInput: {
+    name: 'employee management input set',
+    columns: [
+      { field: 'Employee_Number', labels: ['EmployeeNumber'] },
+      { field: 'Request_Status', labels: ['RequestStatus'] },
+      { field: 'Requester' },
+      { field: 'Referrer' },
+      { field: 'Requested_WorkProgram', labels: ['Requested_WorkProgra'] },
+      { field: 'Farm' },
+      { field: 'Role' },
+      { field: 'Rate' },
+      { field: 'Requested_Arrival', labels: ['RequestedArrival'] },
+      { field: 'First_Name' },
+      { field: 'Last_Name' },
+      { field: 'Phone_Number' },
+      { field: 'Email' },
+      { field: 'Flight_Number' },
+      { field: 'Flight_Carrier' },
+      { field: 'Flight_Origin' },
+      { field: 'Flight_Destination' },
+      { field: 'Flight_Date' },
+      { field: 'TransferGroupID' },
+      { field: 'Gender' },
+    ],
+  },
   flights: {
     name: 'flight table',
     columns: [
@@ -81,13 +106,14 @@ const FORM_TABLE_SCHEMAS = {
     columns: [
       { field: 'Employee_Number', labels: ['EmployeeNumber'] },
       { field: 'Requester' },
-      { field: 'Worksite' },
+      { field: 'Worksite', labels: ['Farm'] },
       { field: 'Role' },
-      { field: 'WorkProgram' },
+      { field: 'WorkProgram', labels: ['Requested_WorkProgram', 'Requested_WorkProgra'] },
       { field: 'Rate' },
       { field: 'FirstName' },
       { field: 'LastName' },
-      { field: 'Status' },
+      { field: 'Status', labels: ['Request_Status'] },
+      { field: 'Gender', optional: true },
       { field: 'Referrer' },
       { field: 'PhoneNumber' },
       { field: 'Email' },
@@ -184,6 +210,9 @@ function compareFormTableColumns(
     FormTableSchema,
   ][])
     .filter(([, schema]) => !schema.roles || schema.roles.includes(String(role)))
+    .filter(([key]) => report.managementInput
+      ? key !== 'flights' && key !== 'pendingWorkerRequests'
+      : key !== 'managementInput')
     .flatMap(([key, schema]) => {
       const receivedValue = report[key]
       if (

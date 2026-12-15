@@ -2,6 +2,8 @@
 
 Read this before you change code. It describes the system as it exists in the code. Where the code and the README disagree, the source (`form/form.ts`, `src/`) is authoritative. Known drift is listed in §9.
 
+**Migration note:** The employee management input and output are now Sets `190` and `211`. Descriptions below mentioning input tables `99`/`160` or output tables `71`/`151`/`183` describe the retired bridge contract; consult `form/form.ts` and the app README for current behavior.
+
 ## 1. What this is
 
 - A **static React/Vite page** hosted on GitHub Pages and embedded as an iframe in a **Laserfiche Cloud form**. It handles employee travel/hiring requests, additional-worker requests, and SeniorManager approvals.
@@ -56,7 +58,7 @@ Run all commands from `LF-Employee-Tabulator/`:
 | Lint the app and TypeScript bridge | `npm run lint` |
 | Type-check + emit the Laserfiche bridge | `npm run build:form` |
 
-- Run `npm run build:form` from `LF-Employee-Tabulator/` before `node --test form.test.cjs` from the repository root. Bridge regression tests cover output writes, returning-request Role/Rate, rollback, table conversion, and save retries. `npm test` runs the focused Request-status and Transfers model tests. The bridge output is generated locally and must be deployed manually.
+- Run `npm run build:form` from `LF-Employee-Tabulator/` before `node --test form.test.cjs form.input.test.cjs` from the repository root. Bridge regression tests cover input discovery and output writes. `npm test` runs the focused application tests. The bridge output is generated locally and must be deployed manually.
 - End-to-end behavior can be exercised only inside the Laserfiche sandbox form.
 - The build warns about a chunk over 500 kB (Tabulator). This is expected.
 
@@ -80,7 +82,7 @@ Laserfiche form (LFForm) ── form.js ──postMessage──▶ iframe: GitHu
 | form → app | `employee-tabulator:init` (`schemaVersion: 3`; the app also accepts 2) | One-time data package (§5) |
 | app → form | `employee-tabulator:table-schema-report` | Result of `compareFormTableColumns`; the bridge only logs it |
 | app → form | `employee-request:save` (`schemaVersion: 3`, `operationId`, `changes`, legacy flat `requests`) | Save bundle (§7) |
-| app → form | `employee-request:remove-temporary-workers` (`employeeNumbers`) | Delete saved additional-worker rows from table 151 |
+| app → form | `employee-request:remove-temporary-workers` (`employeeNumbers`) | Delete saved additional-worker rows from output set 211 |
 | form → app | `employee-request:saved` / `employee-request:save-error` / `employee-request:workers-removed` | Save results. Errors include `completedComponents` |
 | form → app | `employee-tabulator:submission-check` | Sent from `LFForm.onFormSubmission`. The bridge allows 2 s for a reply |
 | app → form | `employee-tabulator:submission-ready` / `employee-tabulator:submission-blocked` | Blocked if there are unsaved changes or a save is in flight |
@@ -88,7 +90,7 @@ Laserfiche form (LFForm) ── form.js ──postMessage──▶ iframe: GitHu
 **Init timing (bridge):**
 - Each data component is "received" when its ready-trigger field fires.
 - After the iframe connects, the bridge sends the package 1 s (debounced) after all required components arrive.
-- If components are still missing 20 s after connection, the bridge force-sends and logs the missing names. Empty tables never fire their trigger, so this fallback matters.
+- If components other than management input `190` are still missing 20 s after connection, the bridge force-sends and logs the missing names. Set `190` must first signal readiness through its trigger or the lookup rule `1` fallback.
 - While waiting, the bridge logs pending components every 10 s.
 - The package is sent **once** per form load; there is no refresh.
 
@@ -96,20 +98,17 @@ Laserfiche form (LFForm) ── form.js ──postMessage──▶ iframe: GitHu
 
 | Purpose | IDs |
 |---|---|
-| Employee table (input) | table `93`, ready `97` |
-| Do Not Hire List (input) | table `186`, ready/EmployeeNumber `187` |
-| Employee PII (input, **HR only**) | table `123`, ready `128` (Birthdate, Gender `178` per README) |
-| Employee Work Programs (input) | table `124`, ready `129` |
-| Flight/returning request table (input) | table `99`, ready `101`. Requester `180` and Rate `181` per README; the bridge reads by label |
-| Worksites (input) | table `111`, ready `112` |
-| Pending worker requests (input) | table `160`, ready `170` (Status `175`, Requester `177` per README; read by label) |
+| Employee table (input) | table `93`; final child field discovered for readiness |
+| Do Not Hire List (input) | table `186`; final child field discovered for readiness |
+| Employee PII (input, **HR only**) | table `123`; final child field discovered for readiness |
+| Employee Work Programs (input) | table `124`; final child field discovered for readiness |
+| Employee management input | set root `190`; readiness field discovered from metadata; lookup rule `1` supplies a five-second empty-result fallback |
+| Employee management output | set root `211`; same field labels/types as input, upserted by Employee_Number |
+| Worksites (input) | table `111`; final child field discovered for readiness |
 | Role / User Name | `110` / `171` |
 | Sections_Actioned checkbox | `150`. Options: Rehire, ManagerHireRequest, Flight, Approval |
 | Save summary (CustomHTML) | `122` (overwritten via `changeFieldSettings`) |
 | Submit latch | variable `Submit_Status` ("True"/"False") |
-| **Employee request output** | table `71`: EmployeeNumber `72`, (FullName `73` is declared but unused), Status `74`, Farm `75`, PreferredArrival `76`, FlightNumber `77`, Carrier `113`, Origin `114`, Destination `115`, FlightDateTime `116`, Rate `182`, Role `188` |
-| **Additional-worker output** | table `151`: Worksite `152`, Role `153`, Rate `154`, FirstName `155`, Referrer `156`, Phone `157`, Email `158`, WorkProgram `159`, LastName `163`, Status `174`, TempEmployeeNumber `176`, Gender `179` |
-| **Approval output** | table `183`: EmployeeNumber `184`, Status `185` (upsert by EmployeeNumber) |
 
 **Reads:**
 - `toTabulatorData()` converts LF table values into rows keyed by **column label**. It also records `tableColumns[tableKey] = {rowCount, columns:[{label, attributeName, componentType, fieldId}]}`.
@@ -129,7 +128,7 @@ After the initial valid init package, SeniorManagers land on the Approvals tab b
 | Tab (`PageTab`) | Roles | Save component | Notes |
 |---|---|---|---|
 | employee-requests | all | `employeeRequests` | Tabulator grid |
-| additional-workers | all | `additionalWorkers` | Read-only Current Requests (table 160) plus New Requests editor |
+| additional-workers | all | `additionalWorkers` | Read-only Current Requests (input set 190) plus New Requests editor |
 | approvals | SeniorManager | `approvals` | Every row whose Request is exactly `Requested`, including negative-ID pending workers |
 | transfers | HR | — | In-memory groups; only Arrived, identified SAWP employees are assignable; not included in Save for Review |
 | flight-entry | HR | — | Local CSV preview; nothing is uploaded or saved |
@@ -184,7 +183,7 @@ The bridge keeps its own allow-list (`TAB_DEFINITIONS` in form.js, keyed by save
 
 **Visibility rules (applied during data normalization, not CSS):**
 - Managers see Rate only on rows where they are the Requester; otherwise Rate is blanked in `buildRequestRows`.
-- For table-160 pending requests, details (name, worksite, role, rate, contact) are blanked unless the Manager is the Requester. Requester and Status remain visible.
+- For pending requests, details (name, worksite, role, rate, contact) are blanked unless the Manager is the Requester. Requester and Status remain visible.
 - Birthdate and Gender are joined from PII **for HR only**. The bridge doesn't send PII to other roles.
 
 ## 7. Key workflows
@@ -193,15 +192,15 @@ The bridge keeps its own allow-list (`TAB_DEFINITIONS` in form.js, keyed by save
 
 1. The app validates the schema version (2 or 3, or absent), sends the schema report, and normalizes every table through `formTables.ts`.
 2. It joins Work Program (and, for HR, PII) onto employees by employee number.
-3. It appends each table-160 pending request as a grid row:
+3. It appends each negative-numbered management-set request as a grid row:
    - Negative `Employee_Number`, which must be a unique negative integer or init fails.
-   - `Request_Status: 'Requested'`.
-   - `WorkerRequestStatus` holds the original table-160 Status.
+   - `Request_Status` retains the consolidated request status (legacy `Pending` displays as `Requested`).
+   - `WorkerRequestStatus` holds the original input status.
 4. `buildRequestRows` finds each employee's request record: the first flight-table row with request data, or the employee row itself.
    - The active flight is the first flight-table row with any flight data.
    - Flight definitions are deduplicated by flight number.
    - Each row gets `__lfRowId = request-{index}`.
-5. Snapshot maps (`originalRows`, `originalFlightRows`, `originalApprovalDecisions`) set the clean baseline. Saved approval decisions come from `tabs.approvals.decisions`, read from table 183.
+5. Snapshot maps (`originalRows`, `originalFlightRows`, `originalApprovalDecisions`) set the clean baseline. Saved approval decisions come from `tabs.approvals.decisions`.
 6. New temporary worker numbers start one below the lowest pending negative number, or at `-1` if there are none.
 
 ### Flight editing (HR)
@@ -220,7 +219,7 @@ The bridge keeps its own allow-list (`TAB_DEFINITIONS` in form.js, keyed by save
 - Rate is optional on additional-worker rows, both in the app and the bridge. Do not make it required only in one layer.
 - First and Last Name are both set or both blank. When names are set, Referrer is required, plus Phone or Email.
 - The app (`additionalWorkerValidationErrors`) and the bridge (`normalizeAdditionalWorkerRequest`) enforce the same validation. **Keep them identical.**
-- Saved rows become read-only. They can be removed before submission, which deletes the row in table 151 using the bridge's in-memory row-index map.
+- Saved rows become read-only. They can be removed before submission from output set 211 using the bridge's in-memory row-index map.
 
 ### Save ("Save for Review" button; `saveChanges` in App.tsx)
 
@@ -241,19 +240,16 @@ The bridge keeps its own allow-list (`TAB_DEFINITIONS` in form.js, keyed by save
    - Only one save runs at a time.
    - If the bundle has no requests, the bridge acknowledges without touching `Submit_Status`.
    - Otherwise it writes a "saving" notice to `122`, sets `Submit_Status=False`, writes, updates Sections_Actioned, writes the review summary to `122`, then sets `Submit_Status=True`.
-   - `employeeRequests`:
-     - Rows with `Employee_Number >= 0` are **appended** to table 71. Blank values become Status `Cancel`, Farm `TBD`, FlightNumber `TBD`, and dates `1900-01-01`.
-     - For Manager/SeniorManager this append writes Role `188` and skips the new-hire-name and work-program fields.
-     - Negative rows are **appended** to table 151 with their own Status. If they have flight data, a flight-only row is also appended to table 71.
-   - `additionalWorkers`: rows are **appended** to table 151 with Status forced to `Pending` and a fresh `T{n}` TempEmployeeNumber (unique against the column).
-   - `approvals`: Status must be `Approved` or `Management Refusal`. Rows are upserted into table 183 by EmployeeNumber, and duplicates in one bundle are rejected.
-   - If a component fails, rows that component appended are deleted again (and approval statuses reverted) before the error returns. Earlier components remain written.
+   - All components upsert complete employee management records to output set 211 by Employee_Number. Negative employee numbers identify existing pending workers; newly created workers use unique `T{n}` output IDs.
+   - `additionalWorkers`: Request_Status is `Requested`, or `Approved` for a SeniorManager.
+   - `approvals`: Status must be `Approved` or `Management Refusal`, and the saved record includes the original request data.
+   - If a component fails, the bridge attempts to roll back its changes before returning the error. Earlier completed components remain written.
 6. **Sections_Actioned after a save:**
    - Manager/SeniorManager: existing-employee rows mark `Rehire`; negative or additional-worker rows mark `ManagerHireRequest`.
    - SeniorManager approval saves mark `Approval`.
    - HR: any employee or worker save marks `Flight`.
    - `RollCall` reflects whether table 148 is non-empty.
-   - Removing a worker recalculates these flags from tables 71 and 151.
+   - Removing a worker recalculates these flags from the output set.
 7. **App acknowledgement handling:**
    - On `saved`: the app updates baselines, marks workers `Saved`, and shows a "saved, not submitted" notice.
    - On `save-error`: changed rows are re-marked dirty and the error message is shown.
@@ -268,7 +264,7 @@ The bridge keeps its own allow-list (`TAB_DEFINITIONS` in form.js, keyed by save
 
 - **Never add persistence outside Laserfiche** (no localStorage, backend, or third-party calls). Don't log row contents. Bridge logs use the `[LF bridge]` prefix and include only component names and counts.
 - Keep origin checks and `event.source` checks on every message handler, on both sides.
-- **Output writes are append-only**, except table 183 (upsert) and table 148 (synchronized). Only additional-worker rows have an in-session removal path.
+- **Output writes** upsert set 211 by Employee_Number. Only additional-worker rows have an in-session removal path.
 - Negative `Employee_Number` means a new or pending worker request; `>= 0` means an existing employee. Many branches depend on this sign. Preserve it.
 - Comparisons on Requester and User Name trim both values and require an exact match.
 - **Code style:**
@@ -300,24 +296,16 @@ The bridge keeps its own allow-list (`TAB_DEFINITIONS` in form.js, keyed by save
 
 ## 9. Known defects and drift
 
-- **Table 71 write contract:** New Hire Name and Work Program are not written to table 71, including during HR flight saves. Their obsolete field writes were removed; worker names and Work Program belong in table 151. Manager/SeniorManager returning-request saves still write Role `188` and Rate `182`.
-- **Unreachable bridge path:** `normalizeSaveRequest` back-fills Rate from table 99 for SeniorManager `employeeRequests` rows with Approved or Management Refusal status. The app never produces those statuses on non-negative rows (approvals travel in the `approvals` component), so the path is currently unreachable.
-- **Append-only side effects:**
-  - Every re-save of a negative-ID row (Cancel, Blank, Gender edit) appends another table-151 row.
-  - Repeated employee saves append more table-71 rows.
-  - TempEmployeeNumber is generated but never used for updates.
-- **README drift:**
-  - README calls the button "Save all changes"; it is labeled **Save for Review**.
-  - The README's save description omits the `approvals` component.
+- The set migration requires deployment of the updated bridge and matching Laserfiche set definitions before using the updated application.
 - **Removed document:** the old `LF-DATA-FLOW-RISK-REVIEW` document is no longer in the repo. Don't reference it.
 
 ## 10. Technical debt
 
 - `App.tsx` owns the handshake, init normalization wiring, the grid lifecycle, save/retry, approvals, and workers. When you extract code, move cohesive stateful workflows into feature hooks and keep pure transforms in `features/*`. Don't split `form.js`.
-- Test coverage is limited to output-write regressions in `form.test.cjs`. Further targets include `requestStatus`, `isCellEditable`, `buildRequestRows`, `buildEmployeeRequestsInitData`, `toRequestPayload`, `buildTabSaveChanges`, `parseFlightCsv`, and `allocateTempEmployeeNumbers`.
+- Bridge regressions are in `form.test.cjs` and `form.input.test.cjs`; focused application tests run with `npm test`.
 - CI only builds the app. It doesn't run lint, build the TypeScript bridge, or test `form.js`.
 - Authorization is enforced only by client UI and bridge validation; there is no server-side check.
-- **Session-only state** (all of it is lost on reload; only approvals are restored, from table 183):
+- **Session-only state** (all of it is lost on reload):
   - Review summary
   - Retry caches
   - The worker row-index map
@@ -328,7 +316,6 @@ The bridge keeps its own allow-list (`TAB_DEFINITIONS` in form.js, keyed by save
 ## 11. Roadmap (intended direction)
 
 Accommodation has been excised from active code and archived under `future/accommodations/`. That folder is outside `src`, is not built, and must not be imported by active code.
-- Give table-151 rows stable update semantics via TempEmployeeNumber, so saved requests can be managed after a reload.
 - Add unit tests and mock-bridge integration tests. Expand CI to lint, test, and artifact checks.
 - Remove legacy aliases once both deployments are current.
 - Improve saved-row removal and audit for standard employees. Make the review summary survivable across reloads where Laserfiche allows it.

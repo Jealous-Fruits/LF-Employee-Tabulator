@@ -133,23 +133,26 @@ export function TransfersPanel({
         )}
 
         <form className="transfer-create-form" onSubmit={createGroup}>
-          <label>
-            Transfer type
-            <select
-              value={transferType}
-              onChange={(event) => {
-                const nextType: TransferType = event.currentTarget.value === 'Season End'
-                  ? 'Season End'
-                  : 'Spring'
-                setTransferType(nextType)
-                if (nextType === 'Season End') setEndDate('')
-                setError('')
-              }}
-            >
-              <option value="Spring">Spring (Returning)</option>
-              <option value="Season End">Season End (Non-Returning)</option>
-            </select>
-          </label>
+          <div className="transfer-type-field">
+            <span>Transfer type</span>
+            <div className="transfer-type-toggle" role="group" aria-label="Transfer type">
+              {(['Spring', 'Season End'] as const).map((type) => (
+                <button
+                  className={`button button-outline${transferType === type ? ' is-selected' : ''}`}
+                  type="button"
+                  key={type}
+                  aria-pressed={transferType === type}
+                  onClick={() => {
+                    setTransferType(type)
+                    if (type === 'Season End') setEndDate('')
+                    setError('')
+                  }}
+                >
+                  {type}
+                </button>
+              ))}
+            </div>
+          </div>
           <label>
             Transferring business
             <input

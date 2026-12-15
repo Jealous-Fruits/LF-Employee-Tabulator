@@ -587,12 +587,46 @@
 }
 
 .transfer-create-form label,
+.transfer-type-field,
 .transfer-slot {
   display: grid;
   gap: 6px;
   color: var(--ink);
   font-size: 11px;
   font-weight: 650;
+}
+
+.transfer-type-toggle {
+  display: flex;
+}
+
+.transfer-type-toggle .button {
+  border-color: #cbd5ce;
+  border-radius: 0;
+  flex: 1 1 0;
+  padding-inline: 8px;
+}
+
+.transfer-type-toggle .button:first-child {
+  border-radius: 3px 0 0 3px;
+}
+
+.transfer-type-toggle .button + .button {
+  margin-left: -1px;
+}
+
+.transfer-type-toggle .button:last-child {
+  border-radius: 0 3px 3px 0;
+}
+
+.transfer-type-toggle .button.is-selected {
+  border-color: var(--forest);
+  background: var(--forest);
+  color: #fff;
+}
+
+.transfer-type-toggle .button.is-selected:not(:disabled):hover {
+  background: #245b49;
 }
 
 .transfer-create-form .button {
