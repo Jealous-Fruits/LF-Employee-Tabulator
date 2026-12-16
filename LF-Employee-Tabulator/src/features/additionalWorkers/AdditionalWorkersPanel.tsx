@@ -157,7 +157,7 @@ export function AdditionalWorkersPanel(props: Props) {
                           <td><input aria-label={`Email for new worker request ${index + 1}`} type="email" value={worker.Email} onChange={(event) => updateTemporaryWorker(worker.__lfRowId, 'Email', event.target.value)} disabled={saving || worker.Saved} /></td>
                           <td>
                             {worker.Saved ? 'Saved' : additionalWorkerValidationErrors(worker).length
-                              ? `Missing: ${additionalWorkerValidationErrors(worker).join(', ')}`
+                              ? `Check: ${additionalWorkerValidationErrors(worker).join(', ')}`
                               : 'Pending'}
                           </td>
                           <td><button className="remove-worker" type="button" onClick={() => removeTemporaryWorker(worker.__lfRowId)} disabled={saving} aria-label={`Remove new worker request ${index + 1}`}>Remove</button></td>

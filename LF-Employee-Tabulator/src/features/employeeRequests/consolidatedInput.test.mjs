@@ -111,6 +111,82 @@ test('consolidated pending workers retain status, details and HR gender', async 
   assert.equal(employee.Flight_Time, '09:30')
 })
 
+test('optional rates accept zero and positive numbers, but reject negative or invalid values', async (t) => {
+  const server = await createServer({
+    configFile: false,
+    server: { middlewareMode: true },
+    appType: 'custom',
+  })
+  t.after(() => server.close())
+  const { isValidOptionalRate } = await server.ssrLoadModule('/src/lib/rate.ts')
+  const { additionalWorkerValidationErrors } = await server.ssrLoadModule(
+    '/src/features/additionalWorkers/model.ts',
+  )
+  for (const rate of ['', '  ', '0', '0.01', '24.5']) {
+    assert.equal(isValidOptionalRate(rate), true, rate)
+  }
+  for (const rate of ['-0.01', '-12', 'Infinity', 'invalid']) {
+    assert.equal(isValidOptionalRate(rate), false, rate)
+  }
+  const worker = { Worksite: 'North', Role: 'Field Hand', WorkProgram: 'Canadian' }
+  assert.deepEqual(additionalWorkerValidationErrors({ ...worker, Rate: '-1' }), [
+    'Rate must be a non-negative number or blank',
+  ])
+  assert.deepEqual(additionalWorkerValidationErrors({ ...worker, Rate: '' }), [])
+})
+
+test('approval-only rates and referrers retain other managers’ data without changing grid privacy', async (t) => {
+  const server = await createServer({
+    configFile: false,
+    server: { middlewareMode: true },
+    appType: 'custom',
+  })
+  t.after(() => server.close())
+  const { buildEmployeeRequestsInitData, buildRequestRows } = await server.ssrLoadModule(
+    '/src/features/employeeRequests/data.ts',
+  )
+  const { ApprovalsPanel } = await server.ssrLoadModule('/src/features/approvals/ApprovalsPanel.tsx')
+  const payload = {
+    role: 'SeniorManager',
+    userName: 'Senior',
+    tabs: {
+      employeeRequests: {
+        employees: [{ Employee_Number: '100', FullName: 'Example' }],
+        flights: [{
+          Employee_Number: '100', Request_Status: 'Requested',
+          Requester: 'Other', Rate: '18', Referrer: 'Existing referral',
+        }],
+        pendingWorkerRequests: [{
+          Employee_Number: '-1', Request_Status: 'Requested',
+          Requester: 'Other', Rate: '20', Referrer: 'Worker referral',
+        }],
+      },
+      approvals: { decisions: { 100: 'Approved' }, rates: { 100: '' } },
+    },
+  }
+  const senior = buildEmployeeRequestsInitData(payload)
+  const rows = buildRequestRows(senior.employees, senior.flights, 'SeniorManager', 'Senior')
+  assert.equal(rows[0].Rate, '')
+  assert.equal(senior.currentWorkerRequests[0].Rate, '')
+  assert.equal(senior.currentWorkerRequests[0].Referrer, '')
+  assert.deepEqual(senior.approvalDetails['100'], { Rate: '18', Referrer: 'Existing referral' })
+  assert.deepEqual(senior.approvalDetails['-1'], { Rate: '20', Referrer: 'Worker referral' })
+  assert.equal(senior.approvalRates['100'], '')
+  const manager = buildEmployeeRequestsInitData({ ...payload, role: 'Manager' })
+  assert.deepEqual(manager.approvalDetails, {})
+  const markup = renderToStaticMarkup(createElement(ApprovalsPanel, {
+    requests: rows, decisions: {}, rates: { [rows[0].__lfRowId]: '18' },
+    referrers: { [rows[0].__lfRowId]: 'Existing referral' },
+    saving: false, onDecision() {}, onRateChange() {},
+  }))
+  assert.match(markup, /<th>Referrer<\/th>/)
+  assert.match(markup, /Existing referral/)
+  assert.match(markup, /aria-label="Rate for Example"[^>]*value="18"/)
+  assert.throws(() => buildEmployeeRequestsInitData({
+    ...payload, tabs: { ...payload.tabs, approvals: { rates: [] } },
+  }), /Approval rates must be an employee-number map/)
+})
+
 test('refused employee requests can be claimed and edited only when requested', async (t) => {
   const server = await createServer({
     configFile: false,

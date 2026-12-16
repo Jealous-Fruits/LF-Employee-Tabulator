@@ -517,7 +517,7 @@ function readAdditionalWorkerOutputTable() {
   return readOutputSetTables().outputTable;
 }
 
-function readApprovalDecisions() {
+function readApprovalState() {
   const { outputTable, columnsByKey } = readOutputSetTables();
   const employeeNumbers = outputTable.rows.map((row) =>
     tableFieldText(row[columnsByKey.get("employeenumber")!.field]),
@@ -526,6 +526,7 @@ function readApprovalDecisions() {
     tableFieldText(row[columnsByKey.get("requeststatus")!.field]),
   );
   const decisions: Record<string, string> = {};
+  const rates: Record<string, string> = {};
   for (let index = 0; index < employeeNumbers.length; index++) {
     const employeeNumber = employeeNumbers[index];
     const status = statuses[index];
@@ -534,9 +535,12 @@ function readApprovalDecisions() {
       ["Approved", "Management Refusal"].includes(status)
     ) {
       decisions[employeeNumber] = status;
+      rates[employeeNumber] = tableFieldText(
+        outputTable.rows[index]![columnsByKey.get("rate")!.field],
+      );
     }
   }
-  return decisions;
+  return { decisions, rates };
 }
 
 function readPendingWorkerRequestRows(managementRows = readManagementRows()): BridgeRow[] {
@@ -686,14 +690,14 @@ function buildTabsData(role: string) {
   const tabs: {
     employeeRequests: ReturnType<typeof buildEmployeeRequestsTabData>;
     additionalWorkers: ReturnType<typeof buildAdditionalWorkersTabData>;
-    approvals?: { decisions: Record<string, string> };
+    approvals?: { decisions: Record<string, string>; rates: Record<string, string> };
     flightEntry?: Record<string, never>;
   } = {
     employeeRequests: buildEmployeeRequestsTabData(role, pendingWorkerRequests, managementRows),
     additionalWorkers: buildAdditionalWorkersTabData(pendingWorkerRequests),
   };
   if (role === "SeniorManager") {
-    tabs.approvals = { decisions: readApprovalDecisions() };
+    tabs.approvals = readApprovalState();
   }
   if (role === "HR") {
     tabs.flightEntry = buildFlightEntryTabData();
@@ -898,6 +902,13 @@ function requestTextOrDefault(value: unknown, fallback: string): string {
   return text || fallback;
 }
 
+function validateOptionalRate(value: unknown, label: string) {
+  const text = String(value ?? "").trim();
+  if (text && (!Number.isFinite(Number(text)) || Number(text) < 0)) {
+    throw new Error(`${label} must be a valid number or blank; negative rates are not allowed.`);
+  }
+}
+
 function normalizeAdditionalWorkerRequest(request: BridgeRow, index: number, schemaVersion: number) {
   const isLegacy = schemaVersion === 2;
   const worker = {
@@ -921,6 +932,7 @@ function normalizeAdditionalWorkerRequest(request: BridgeRow, index: number, sch
     Gender: String(request.Gender ?? "").trim(),
   };
   const requestLabel = `Additional worker request ${index + 1}`;
+  validateOptionalRate(worker.Rate, `${requestLabel} Rate`);
   if (
     !worker.Employee_Number ||
     !Number.isFinite(Number(worker.Employee_Number)) ||
@@ -978,6 +990,9 @@ function normalizeSaveRequest(
   returningEmployeeRatesByEmployee: Map<string, unknown> | undefined,
   role: string,
 ): BridgeRow {
+  if (Object.hasOwn(request, "Rate")) {
+    validateOptionalRate(request.Rate, `${component} request ${index + 1} Rate`);
+  }
   if (component === "approvals") {
     const employeeNumber = String(request.Employee_Number ?? "").trim();
     const status = String(request.Status ?? "").trim();
@@ -990,6 +1005,10 @@ function normalizeSaveRequest(
       throw new Error(
         `Approval decision ${index + 1} must be "Approved" or "Management Refusal".`,
       );
+    }
+    if (Object.hasOwn(request, "Rate")) {
+      const rate = String(request.Rate ?? "").trim();
+      return { Employee_Number: employeeNumber, Status: status, Rate: rate };
     }
     return { Employee_Number: employeeNumber, Status: status };
   }
@@ -1068,13 +1087,11 @@ function normalizeSaveRequest(
       Object.hasOwn(request, "Requester") &&
       String(request.Requester ?? "").trim() === readUserName().trim())
   ) {
-    return {
-      ...request,
-      Rate:
-        returningEmployeeRatesByEmployee!.get(
-          String(request.Employee_Number ?? "").trim(),
-        ) ?? "",
-    };
+    const rate = returningEmployeeRatesByEmployee!.get(
+      String(request.Employee_Number ?? "").trim(),
+    ) ?? "";
+    validateOptionalRate(rate, `Employee ${String(request.Employee_Number)} Rate`);
+    return { ...request, Rate: rate };
   }
   return {
     ...request,
@@ -1684,9 +1701,7 @@ async function upsertOutputSets(
           clearing = true;
         } else {
           const numericRate = Number(rateText);
-          if (!Number.isFinite(numericRate)) {
-            throw new Error("Output Rate must be a valid number or blank.");
-          }
+          validateOptionalRate(rateText, "Output Rate");
           value = numericRate;
         }
       } else {
@@ -1838,13 +1853,18 @@ async function appendAdditionalWorkerRequestsToOutputTable(
 async function writeApprovalDecisionsToOutputTable(requests: BridgeRow[]) {
   if (requests.length === 0) return 0;
 
-  const { inputTable, inputColumnsByKey } = readOutputSetTables();
+  const { inputTable, outputTable, inputColumnsByKey, columnsByKey } = readOutputSetTables();
   const employeeNumberColumn = inputColumnsByKey.get("employeenumber")!;
   const requestStatusColumn = inputColumnsByKey.get("requeststatus")!;
   const inputRowsByEmployee = new Map<string, BridgeRow>();
   for (const row of inputTable.rows) {
     const employeeNumber = tableFieldText(row[employeeNumberColumn.field]);
     if (employeeNumber) inputRowsByEmployee.set(employeeNumber, row);
+  }
+  const outputRowsByEmployee = new Map<string, BridgeRow>();
+  for (const row of outputTable.rows) {
+    const employeeNumber = tableFieldText(row[columnsByKey.get("employeenumber")!.field]);
+    if (employeeNumber) outputRowsByEmployee.set(employeeNumber, row);
   }
 
   const decisions = requests.map((request, index) => {
@@ -1857,7 +1877,11 @@ async function writeApprovalDecisionsToOutputTable(requests: BridgeRow[]) {
     }
     return {
       ...sourceRow,
+      ...outputRowsByEmployee.get(employeeNumber),
       [requestStatusColumn.field]: request.Status,
+      ...(Object.hasOwn(request, "Rate")
+        ? { [inputColumnsByKey.get("rate")!.field]: request.Rate }
+        : {}),
     };
   });
   return upsertOutputSets(decisions);

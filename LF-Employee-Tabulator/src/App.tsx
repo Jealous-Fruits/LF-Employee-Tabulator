@@ -30,6 +30,7 @@ import {
   updateFlightDefinition,
 } from './features/employeeRequests/flight'
 import { dateForGrid, laserTimeToInput, timeForGrid } from './lib/dateTime'
+import { isValidOptionalRate } from './lib/rate'
 import {
   createRequestTextMeasurer,
   isCellEditable,
@@ -91,6 +92,7 @@ function App() {
   const originalRows = useRef(new Map<string, string>())
   const originalFlightRows = useRef(new Map<string, string>())
   const originalApprovalDecisions = useRef(new Map<string, ApprovalDecision | ''>())
+  const originalApprovalRates = useRef(new Map<string, string>())
   const updatedRows = useRef(new Map<string, EmployeeRow>())
   const [columns, setColumns] = useState<ColumnDefinition[]>([])
   const [rows, setRows] = useState<EmployeeRow[]>([])
@@ -104,6 +106,8 @@ function App() {
   const [approvalDecisions, setApprovalDecisions] = useState<
     Record<string, ApprovalDecision | ''>
   >({})
+  const [approvalRates, setApprovalRates] = useState<Record<string, string>>({})
+  const [approvalReferrers, setApprovalReferrers] = useState<Record<string, string>>({})
   const [approvalChangeCount, setApprovalChangeCount] = useState(0)
   const [workerWorksite, setWorkerWorksite] = useState('')
   const [workerRole, setWorkerRole] = useState('')
@@ -280,6 +284,9 @@ function App() {
         })
         for (const [rowId, status] of Object.entries(operation.approvalDecisionSnapshots)) {
           originalApprovalDecisions.current.set(rowId, status)
+        }
+        for (const [rowId, rate] of Object.entries(operation.approvalRateSnapshots)) {
+          originalApprovalRates.current.set(rowId, rate)
         }
         setApprovalChangeCount(0)
         const savedWorkerIds = new Set(operation.workerRowIds)
@@ -481,6 +488,22 @@ function App() {
         Object.entries(initialApprovalDecisions),
       )
       setApprovalDecisions(initialApprovalDecisions)
+      const initialApprovalRates: Record<string, string> = {}
+      const initialApprovalReferrers: Record<string, string> = {}
+      for (const row of normalizedRows) {
+        const employeeNumber = String(row.Employee_Number ?? '').trim()
+        const details = initData.approvalDetails[employeeNumber]
+        const isInitiallyRequested = String(row.Request_Status ?? '').trim() === 'Requested'
+        const savedRate = isInitiallyRequested
+          ? initData.approvalRates[employeeNumber]
+          : undefined
+        initialApprovalRates[row.__lfRowId] = savedRate ??
+          (isInitiallyRequested ? details?.Rate : undefined) ?? String(row.Rate ?? '')
+        initialApprovalReferrers[row.__lfRowId] = details?.Referrer ?? String(row.Referrer ?? '')
+      }
+      originalApprovalRates.current = new Map(Object.entries(initialApprovalRates))
+      setApprovalRates(initialApprovalRates)
+      setApprovalReferrers(initialApprovalReferrers)
       setApprovalChangeCount(0)
       const lowestPendingEmployeeNumber = receivedCurrentWorkerRequests.reduce(
         (lowest, request) => Math.min(lowest, Number(request.Employee_Number)),
@@ -671,17 +694,23 @@ function App() {
 
   function getChangedApprovalDecisions(
     decisions: Record<string, ApprovalDecision | ''> = approvalDecisions,
+    rates: Record<string, string> = approvalRates,
   ) {
     return rows.flatMap((row) => {
-      if (String(row.Request_Status ?? '').trim() !== 'Requested') return []
+      if (!originalApprovalRates.current.has(row.__lfRowId)) return []
       const status = decisions[row.__lfRowId] ?? ''
-      if (!status || originalApprovalDecisions.current.get(row.__lfRowId) === status) {
+      const rate = rates[row.__lfRowId] ?? ''
+      const rateChanged = originalApprovalRates.current.get(row.__lfRowId) !== rate
+      if ((originalApprovalDecisions.current.get(row.__lfRowId) ?? '') === status && !rateChanged) {
         return []
       }
       return [{
         rowId: row.__lfRowId,
         Employee_Number: String(row.Employee_Number ?? '').trim(),
         Status: status,
+        Rate: rate,
+        rateChanged,
+        isRequested: String(row.Request_Status ?? '').trim() === 'Requested',
       }]
     })
   }
@@ -690,6 +719,18 @@ function App() {
   function saveChanges() {
     if (savingRef.current) return
     const changedApprovalDecisions = getChangedApprovalDecisions()
+    if (changedApprovalDecisions.some((change) => !change.isRequested)) {
+      setSaveNotice('Restore the request to Requested before saving its approval changes.')
+      return
+    }
+    if (changedApprovalDecisions.some((change) => !change.Status)) {
+      setSaveNotice('Choose Approve or Deny for each request with an edited rate before saving.')
+      return
+    }
+    if (changedApprovalDecisions.some(({ Rate }) => !isValidOptionalRate(Rate))) {
+      setSaveNotice('Enter a non-negative number or leave the approval rate blank.')
+      return
+    }
 
     // Drop stale dirty entries and compare the remaining rows with their baselines.
     const changedRows = [...updatedRows.current.values()].filter((row) => {
@@ -702,6 +743,12 @@ function App() {
       }
     }
     setChangeCount(changedRows.length)
+
+    const invalidRateRows = changedRows.filter((row) => !isValidOptionalRate(row.Rate))
+    if (invalidRateRows.length) {
+      setSaveNotice(`Rate must be a non-negative number or blank for employee(s): ${invalidRateRows.map((row) => row.Employee_Number).join(', ')}.`)
+      return
+    }
 
     // Prevent incomplete booked-flight assignments from being sent to the form.
     const invalidRows = changedRows.filter((row) => {
@@ -750,7 +797,7 @@ function App() {
           `${worker.Employee_Number}: ${errors.join(', ')}`,
         )
         .join('; ')
-      setSaveNotice(`Complete required additional-worker fields before saving: ${details}.`)
+      setSaveNotice(`Correct additional-worker requests before saving: ${details}.`)
       return
     }
     const workerRowIds = unsavedWorkers.map((worker) => worker.__lfRowId)
@@ -758,9 +805,10 @@ function App() {
       role.current,
       changedRows as RequestRow[],
       unsavedWorkers,
-      changedApprovalDecisions.map(({ Employee_Number, Status }) => ({
+      changedApprovalDecisions.map(({ Employee_Number, Status, Rate, rateChanged }) => ({
         Employee_Number,
         Status,
+        ...(rateChanged ? { Rate: Rate.trim() } : {}),
       })),
     )
     const requests = Object.values(changes).flatMap((component) => component.requests)
@@ -790,7 +838,12 @@ function App() {
       employeeRows: changedRows as RequestRow[],
       workerRowIds,
       approvalDecisionSnapshots: Object.fromEntries(
-        changedApprovalDecisions.map(({ rowId, Status }) => [rowId, Status]),
+        changedApprovalDecisions.flatMap(({ rowId, Status }) =>
+          Status ? [[rowId, Status] as const] : [],
+        ),
+      ),
+      approvalRateSnapshots: Object.fromEntries(
+        changedApprovalDecisions.map(({ rowId, Rate }) => [rowId, Rate]),
       ),
     }
     updatedRows.current.clear()
@@ -813,6 +866,10 @@ function App() {
     }
     if (!Number.isSafeInteger(count) || count < 1 || count > MAX_WORKERS_PER_ADD) {
       setWorkerError(`Enter a whole number between 1 and ${MAX_WORKERS_PER_ADD}.`)
+      return
+    }
+    if (!isValidOptionalRate(workerRate)) {
+      setWorkerError('Rate must be a non-negative number or blank.')
       return
     }
 
@@ -961,6 +1018,13 @@ function App() {
     setSaveNotice('')
   }
 
+  function changeApprovalRate(row: EmployeeRow, rate: string) {
+    const updatedRates = { ...approvalRates, [row.__lfRowId]: rate }
+    setApprovalRates(updatedRates)
+    setApprovalChangeCount(getChangedApprovalDecisions(approvalDecisions, updatedRates).length)
+    setSaveNotice('')
+  }
+
   // Render the request heading, workflow tabs, active panel, and shared save controls.
   return (
     <main className="workspace">
@@ -1044,8 +1108,11 @@ function App() {
           <ApprovalsPanel
             requests={approvalRequests}
             decisions={approvalDecisions}
+            rates={approvalRates}
+            referrers={approvalReferrers}
             saving={saving}
             onDecision={decideApproval}
+            onRateChange={changeApprovalRate}
           />
         ) : activeTab === 'flight-entry' ? (
           <FlightEntryPanel
@@ -1068,7 +1135,7 @@ function App() {
       {/* Save all pending edits and show their current save/submission status. */}
       <div className="save-bar">
         <span>{saveNotice || (pendingChangeCount
-          ? `${changeCount} employee change${changeCount === 1 ? '' : 's'}, ${approvalChangeCount} approval decision${approvalChangeCount === 1 ? '' : 's'}, and ${unsavedWorkerCount} new worker request${unsavedWorkerCount === 1 ? '' : 's'} ready to send`
+          ? `${changeCount} employee change${changeCount === 1 ? '' : 's'}, ${approvalChangeCount} approval change${approvalChangeCount === 1 ? '' : 's'}, and ${unsavedWorkerCount} new worker request${unsavedWorkerCount === 1 ? '' : 's'} ready to send`
           : 'No changes to send yet')}</span>
         <button className="button button-save" type="button" onClick={saveChanges} disabled={!ready || pendingChangeCount === 0 || saving}>
           {saving ? 'Saving changes...' : 'Save for Review'} <span aria-hidden="true">↗</span>

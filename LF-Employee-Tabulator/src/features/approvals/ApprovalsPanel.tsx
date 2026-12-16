@@ -3,11 +3,14 @@ import type { ApprovalDecision, EmployeeRow } from '../../types'
 type Props = {
   requests: EmployeeRow[]
   decisions: Record<string, ApprovalDecision | ''>
+  rates: Record<string, string>
+  referrers: Record<string, string>
   saving: boolean
   onDecision: (row: EmployeeRow, status: ApprovalDecision) => void
+  onRateChange: (row: EmployeeRow, rate: string) => void
 }
 
-export function ApprovalsPanel({ requests, decisions, saving, onDecision }: Props) {
+export function ApprovalsPanel({ requests, decisions, rates, referrers, saving, onDecision, onRateChange }: Props) {
   return (
     <div id="approvals-panel" role="tabpanel" aria-labelledby="approvals-tab">
       <div className="table-toolbar">
@@ -27,6 +30,7 @@ export function ApprovalsPanel({ requests, decisions, saving, onDecision }: Prop
                 <th>Employee number</th>
                 <th>Name</th>
                 <th>Requester</th>
+                <th>Referrer</th>
                 <th>Worksite</th>
                 <th>Role</th>
                 <th>Rate</th>
@@ -39,9 +43,19 @@ export function ApprovalsPanel({ requests, decisions, saving, onDecision }: Prop
                   <td>{String(request.Employee_Number ?? '')}</td>
                   <td>{String(request.FullName ?? '')}</td>
                   <td>{String(request.Requester ?? '')}</td>
+                  <td>{referrers[request.__lfRowId] ?? ''}</td>
                   <td>{String(request.Farm ?? '')}</td>
                   <td>{String(request.Role ?? '')}</td>
-                  <td>{String(request.Rate ?? '')}</td>
+                  <td>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      aria-label={`Rate for ${String(request.FullName || request.Employee_Number)}`}
+                      value={rates[request.__lfRowId] ?? ''}
+                      disabled={saving}
+                      onChange={(event) => onRateChange(request, event.target.value)}
+                    />
+                  </td>
                   <td>
                     <div className="approval-actions">
                       <button

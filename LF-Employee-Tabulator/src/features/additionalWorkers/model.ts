@@ -1,4 +1,5 @@
 import type { TemporaryWorkerRow } from '../../types'
+import { isValidOptionalRate } from '../../lib/rate'
 
 const NEW_WORKER_PROGRAM_OPTIONS = [
   'Canadian',
@@ -17,6 +18,7 @@ function additionalWorkerValidationErrors(worker: TemporaryWorkerRow): string[] 
   if (!String(worker.Worksite ?? '').trim()) errors.push('Worksite')
   if (!String(worker.Role ?? '').trim()) errors.push('Role')
   if (!String(worker.WorkProgram ?? '').trim()) errors.push('Work Program')
+  if (!isValidOptionalRate(worker.Rate)) errors.push('Rate must be a non-negative number or blank')
   const firstName = String(worker.FirstName ?? '').trim()
   const lastName = String(worker.LastName ?? '').trim()
   if (firstName && !lastName) errors.push('Last Name')

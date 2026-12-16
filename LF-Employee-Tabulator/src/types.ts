@@ -91,6 +91,7 @@ export type PendingOperation =
     employeeRows: RequestRow[]
     workerRowIds: string[]
     approvalDecisionSnapshots: Record<string, ApprovalDecision>
+    approvalRateSnapshots: Record<string, string>
   }
   | { kind: 'remove-worker'; workerRowId: string }
 

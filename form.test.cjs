@@ -482,6 +482,32 @@ test("nonblank Rate values are written as numbers", async () => {
   assert.equal(typeof rateWrite.value, "number");
 });
 
+test("negative rates are rejected for every save component before form writes", () => {
+  const bridge = createBridge(undefined, "SeniorManager");
+  const cases = [
+    ["employeeRequests", { Employee_Number: "100", Request_Status: "Requested", Role: "Field Hand", Rate: "-0.01" }],
+    ["additionalWorkers", { Employee_Number: "-1", Worksite: "North", Role: "Field Hand", WorkProgram: "Canadian", Rate: "-1" }],
+    ["approvals", { Employee_Number: "100", Status: "Approved", Rate: "-1e2" }],
+  ];
+  for (const [component, row] of cases) {
+    assert.throws(() => bridge.context.normalizeSaveComponents({
+      schemaVersion: 3, changes: { [component]: { requests: [row] } },
+    }), /negative rates are not allowed/);
+  }
+  assert.deepEqual(bridge.writes, []);
+});
+
+test("negative rates inherited from input are rejected before output writes", async () => {
+  const bridge = createBridge(undefined, "SeniorManager", {
+    inputRows: [{ Employee_Number: "100", Request_Status: "Requested", Rate: -3 }],
+  });
+  await assert.rejects(bridge.context.writeApprovalDecisionsToOutputTable([{
+    Employee_Number: "100", Status: "Approved",
+  }]), /negative rates are not allowed/);
+  assert.deepEqual(bridge.writes, []);
+  assert.deepEqual(bridge.addedSets, []);
+});
+
 test("blank optional numeric and DateTime fields stay blank without sentinel writes", async () => {
   const bridge = createBridge();
   await bridge.context.appendEmployeeRequestsToOutputTable([{
@@ -722,9 +748,75 @@ test("approvals upsert the full input row and restore decisions from output sets
   assert.equal(bridge.outputRows[1].Farm, "South");
   assert.equal(bridge.outputRows[1].Gender, "F");
   assert.deepEqual(
-    JSON.parse(JSON.stringify(bridge.context.readApprovalDecisions())),
-    { 100: "Approved" },
+    JSON.parse(JSON.stringify(bridge.context.readApprovalState())),
+    { decisions: { 100: "Approved" }, rates: { 100: "17.5" } },
   );
+});
+
+test("approval rates support updates, explicit clears, and omission for employees and pending workers", async () => {
+  for (const employeeNumber of ["100", "-2"]) {
+    const bridge = createBridge(undefined, "SeniorManager", {
+      inputRows: [{
+        Employee_Number: employeeNumber, Request_Status: "Requested",
+        Requester: "Other Manager", Referrer: "Referral", Rate: 17,
+        Role: "Field Hand", Farm: "North",
+      }],
+    });
+    const normalize = (request) => bridge.context.normalizeSaveRequest(
+      "approvals", request, 0, 3, undefined, undefined, "SeniorManager",
+    );
+    assert.throws(
+      () => normalize({ Employee_Number: employeeNumber, Status: "Approved", Rate: "Infinity" }),
+      /valid number or blank/,
+    );
+    await bridge.context.writeApprovalDecisionsToOutputTable([
+      normalize({ Employee_Number: employeeNumber, Status: "Approved", Rate: " 21.25 " }),
+    ]);
+    assert.equal(bridge.outputRows[1].Rate, 21.25);
+    assert.equal(bridge.outputRows[1].Referrer, "Referral");
+    await bridge.context.writeApprovalDecisionsToOutputTable([
+      normalize({ Employee_Number: employeeNumber, Status: "Management Refusal" }),
+    ]);
+    assert.equal(bridge.outputRows[1].Rate, 21.25);
+    await bridge.context.writeApprovalDecisionsToOutputTable([
+      normalize({ Employee_Number: employeeNumber, Status: "Approved", Rate: "" }),
+    ]);
+    assert.equal(bridge.outputRows[1].Rate, "");
+    const state = JSON.parse(JSON.stringify(bridge.context.readApprovalState()));
+    assert.equal(state.rates[employeeNumber], "");
+    assert.equal(state.decisions[employeeNumber], "Approved");
+    await bridge.context.writeApprovalDecisionsToOutputTable([
+      normalize({ Employee_Number: employeeNumber, Status: "Approved", Rate: "0" }),
+    ]);
+    assert.equal(bridge.outputRows[1].Rate, 0);
+  }
+});
+
+test("approval upserts preserve output changes made by another component", async () => {
+  const bridge = createBridge(undefined, "SeniorManager");
+  await bridge.context.appendEmployeeRequestsToOutputTable([{
+    Employee_Number: "100", Farm: "Changed", Rate: "19",
+  }]);
+  await bridge.context.writeApprovalDecisionsToOutputTable([{
+    Employee_Number: "100", Status: "Approved", Rate: "23",
+  }]);
+  assert.equal(bridge.outputRows[1].Farm, "Changed");
+  assert.equal(bridge.outputRows[1].Rate, 23);
+  assert.equal(bridge.outputRows[1].Request_Status, "Approved");
+});
+
+test("a failed approval rate write rolls back its decision and preserves the prior rate", async () => {
+  const bridge = createBridge(outputFieldId("Rate"), "SeniorManager", {
+    failOnce: true,
+    outputRows: [{
+      Employee_Number: "100", Request_Status: "Requested", Rate: 17,
+    }],
+  });
+  await assert.rejects(bridge.context.writeApprovalDecisionsToOutputTable([{
+    Employee_Number: "100", Status: "Approved", Rate: "22",
+  }]), /Write failed/);
+  assert.equal(bridge.outputRows[1].Request_Status, "Requested");
+  assert.equal(bridge.outputRows[1].Rate, 17);
 });
 
 test("set schemas require exact labels and matching Number/DateTime types", () => {

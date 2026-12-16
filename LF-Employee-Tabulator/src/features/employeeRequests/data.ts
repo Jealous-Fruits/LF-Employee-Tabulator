@@ -235,6 +235,18 @@ function buildEmployeeRequestsInitData(data: Record<string, unknown>) {
       approvalDecisions[employeeNumber] = status
     }
   }
+  const approvalRates: Record<string, string> = {}
+  if (approvals.rates != null) {
+    if (typeof approvals.rates !== 'object' || Array.isArray(approvals.rates)) {
+      throw new Error('Approval rates must be an employee-number map.')
+    }
+    for (const [employeeNumber, rate] of Object.entries(approvals.rates)) {
+      if (typeof rate !== 'string' && typeof rate !== 'number') {
+        throw new Error(`Approval rate for employee ${employeeNumber} must be a number or blank.`)
+      }
+      approvalRates[employeeNumber] = String(rate)
+    }
+  }
   const employeeInput = employeeRequests.employees ?? data.employees
   const employeeRows = Array.isArray(employeeInput)
     ? normalizeFormTableRows('employees', employeeInput, tableColumns)
@@ -260,12 +272,14 @@ function buildEmployeeRequestsInitData(data: Record<string, unknown>) {
   const pendingWorkerRequestInput = employeeRequests.pendingWorkerRequests ??
     additionalWorkers.currentRequests ??
     data.pendingWorkerRequests
-  const currentWorkerRequests = Array.isArray(pendingWorkerRequestInput)
+  const pendingWorkerRows = Array.isArray(pendingWorkerRequestInput)
     ? normalizeFormTableRows(
       'pendingWorkerRequests',
       pendingWorkerRequestInput,
       tableColumns,
-    ).map((request): CurrentWorkerRequest => {
+    )
+    : []
+  const currentWorkerRequests = pendingWorkerRows.map((request): CurrentWorkerRequest => {
       const firstName = String(request.FirstName ?? '').trim()
       const lastName = String(request.LastName ?? '').trim()
       const requester = String(request.Requester ?? '')
@@ -293,7 +307,6 @@ function buildEmployeeRequestsInitData(data: Record<string, unknown>) {
         Email: isVisibleToManager ? String(request.Email ?? '') : '',
       }
     })
-    : []
   const pendingRequestNumbers = new Set<string>()
   for (const [index, request] of currentWorkerRequests.entries()) {
     const employeeNumber = Number(request.Employee_Number)
@@ -390,20 +403,38 @@ function buildEmployeeRequestsInitData(data: Record<string, unknown>) {
         .map((row) => String(row.Worksite ?? '').trim())
         .filter(Boolean)
       : worksiteInput
+  const flightInput = employeeRequests.flights ?? data.flights
+  const flights = Array.isArray(flightInput)
+    ? normalizeFormTableRows('flights', flightInput, tableColumns)
+    : flightInput
+  const approvalDetails: Record<string, { Rate: string; Referrer: string }> = {}
+  if (role === 'SeniorManager') {
+    for (const request of [
+      ...pendingWorkerRows,
+      ...(Array.isArray(flights) ? flights.filter((flight) =>
+        flight.Request_Status || flight.Farm || flight.Requested_Arrival ||
+        flight.Requester || flight.Rate || flight.Role,
+      ) : []),
+    ]) {
+      const employeeNumber = String(request.Employee_Number ?? '').trim()
+      if (employeeNumber && !Object.hasOwn(approvalDetails, employeeNumber)) {
+        approvalDetails[employeeNumber] = {
+          Rate: String(request.Rate ?? ''),
+          Referrer: String(request.Referrer ?? ''),
+        }
+      }
+    }
+  }
   return {
     role,
     employees: employeesWithPendingRequests,
     doNotHireEmployeeNumbers,
     currentWorkerRequests,
     approvalDecisions,
+    approvalRates,
+    approvalDetails,
     userName,
-    flights: Array.isArray(employeeRequests.flights ?? data.flights)
-      ? normalizeFormTableRows(
-        'flights',
-        employeeRequests.flights ?? data.flights,
-        tableColumns,
-      )
-      : employeeRequests.flights ?? data.flights,
+    flights,
     worksites,
   }
 }

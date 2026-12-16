@@ -116,7 +116,7 @@ Laserfiche form (LFForm) ── form.js ──postMessage──▶ iframe: GitHu
 
 **Label mapping (app side):** `formTables.ts` normalizes labels by lowercasing and stripping non-alphanumerics. It maps each label or attributeName to a canonical field (for example `EmployeeNumber` → `Employee_Number`, `RequestStatus` → `Request_Status`, `RequestedArrival` → `Requested_Arrival`).
 
-**Init package shape:** `data = { role, userName, shared:{worksites}, tabs:{employeeRequests:{employees, doNotHireEmployeeNumbers, employeePii, employeeWorkprograms, flights, pendingWorkerRequests}, additionalWorkers:{currentRequests}, approvals?:{decisions}, flightEntry?:{}}, tableColumns, Role, employees, worksites, flights }`.
+**Init package shape:** `data = { role, userName, shared:{worksites}, tabs:{employeeRequests:{employees, doNotHireEmployeeNumbers, employeePii, employeeWorkprograms, flights, pendingWorkerRequests}, additionalWorkers:{currentRequests}, approvals?:{decisions,rates}, flightEntry?:{}}, tableColumns, Role, employees, worksites, flights }`.
 - `approvals` is included for SeniorManager only; `flightEntry` for HR only.
 - The capitalized and top-level duplicates (`Role`, `employees`, `worksites`, `flights`) are legacy aliases.
 
@@ -129,7 +129,7 @@ After the initial valid init package, SeniorManagers land on the Approvals tab b
 |---|---|---|---|
 | employee-requests | all | `employeeRequests` | Tabulator grid |
 | additional-workers | all | `additionalWorkers` | Read-only Current Requests (input set 190) plus New Requests editor |
-| approvals | SeniorManager | `approvals` | Every row whose Request is exactly `Requested`, including negative-ID pending workers |
+| approvals | SeniorManager | `approvals` | Every row whose Request is exactly `Requested`, including negative-ID pending workers; Referrer is visible and optional Rate edits are saved with an approval or denial |
 | transfers | HR | — | In-memory groups; only Arrived, identified SAWP employees are assignable; not included in Save for Review |
 | flight-entry | HR | — | Local CSV preview; nothing is uploaded or saved |
 
@@ -185,6 +185,7 @@ The bridge keeps its own allow-list (`TAB_DEFINITIONS` in form.js, keyed by save
 - Managers see Rate only on rows where they are the Requester; otherwise Rate is blanked in `buildRequestRows`.
 - A different Manager resubmitting a refused existing-employee request becomes its Requester and starts with a blank Rate. The bridge preserves that blank on SeniorManager resubmission rather than restoring the previous Rate.
 - For pending requests, details (name, worksite, role, rate, contact) are blanked unless the Manager is the Requester. Requester and Status remain visible.
+- The SeniorManager Approvals tab separately displays the original Rate and Referrer, including for other managers' requests; the regular grid and Current Requests retain their existing masking. Saved approval rates are restored from output set `211`.
 - Birthdate and Gender are joined from PII **for HR only**. The bridge doesn't send PII to other roles.
 
 ## 7. Key workflows
@@ -217,7 +218,7 @@ The bridge keeps its own allow-list (`TAB_DEFINITIONS` in form.js, keyed by save
 - Bulk-add controls require Worksite, Role, and quantity (1–1000); Rate is optional. Clicking Add creates that many rows with Worksite, Role, and Rate prefilled.
 - Each created row has `__lfRowId = temporary-worker-{n}`, a negative `Employee_Number`, and editable Worksite, Role, WorkProgram, Rate, and contact fields until Save for Review.
 - Required row fields: Worksite, Role, WorkProgram.
-- Rate is optional on additional-worker rows, both in the app and the bridge. Do not make it required only in one layer.
+- Rate is optional, but nonblank rates must be finite and non-negative in the app and bridge for all request types.
 - First and Last Name are both set or both blank. When names are set, Referrer is required, plus Phone or Email.
 - The app (`additionalWorkerValidationErrors`) and the bridge (`normalizeAdditionalWorkerRequest`) enforce the same validation. **Keep them identical.**
 - Saved rows become read-only. They can be removed before submission from output set 211 using the bridge's in-memory row-index map.
