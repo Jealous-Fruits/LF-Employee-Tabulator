@@ -10,6 +10,14 @@ const FLIGHT_FIELDS = [
   'Flight_Date',
   'Flight_Time',
 ] as const
+const EMPTY_FLIGHT_FIELDS = {
+  Flight_Number: '',
+  Flight_Carrier: '',
+  Flight_Origin: '',
+  Flight_Destination: '',
+  Flight_Date: '',
+  Flight_Time: '',
+}
 const FLIGHT_DEFINITION_FIELDS = FLIGHT_FIELDS.filter((field) => field !== 'Flight_Number')
 const AIRLINE_OPTIONS = [
   'Air Canada',
@@ -19,6 +27,23 @@ const AIRLINE_OPTIONS = [
   'Flair Airlines',
   'Canadian North',
 ]
+
+function flightType(status: unknown, flightNumber: unknown): 'Arrival' | 'Departure' | '' {
+  if (!String(flightNumber ?? '').trim()) return ''
+  const requestStatus = String(status ?? '').trim()
+  if (['Requested', 'Approved', 'Flight Booked', 'Flight Missed', 'Arrived'].includes(requestStatus)) {
+    return 'Arrival'
+  }
+  if (['Request Return', 'Return Flight Booked', 'Home'].includes(requestStatus)) {
+    return 'Departure'
+  }
+  return ''
+}
+
+function clearsFlightOnSave(status: unknown): boolean {
+  return ['Arrived', 'Home'].includes(String(status ?? '').trim())
+}
+
 // Keep reusable flight definitions and future-flight autocomplete options in sync.
 function flightDefinition(row: EmployeeRow): Record<string, unknown> {
   return Object.fromEntries(
@@ -103,8 +128,11 @@ function flightHasNotHappened(flight: Record<string, unknown>, now = new Date())
 
 export {
   FLIGHT_FIELDS,
+  EMPTY_FLIGHT_FIELDS,
   FLIGHT_DEFINITION_FIELDS,
   AIRLINE_OPTIONS,
+  flightType,
+  clearsFlightOnSave,
   flightDefinition,
   updateFlightAutocompleteOption,
   refreshFlightAutocompleteOptions,

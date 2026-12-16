@@ -13,6 +13,7 @@ import {
 import type { UserRole } from '../../process/requestStatus'
 import type { EmployeeRow } from '../../types'
 import { WORKER_ROLE_OPTIONS } from '../../config/workerRoles'
+import { displayRate } from '../../lib/rate'
 import {
   AIRLINE_OPTIONS,
   FLIGHT_DEFINITION_FIELDS,
@@ -131,7 +132,9 @@ function sizeRequestColumns(
         ? requestStatusLabel(row[field])
         : field === 'Workprogram'
           ? workProgramLabel(row[field])
-          : String(row[field] ?? '')
+          : field === 'Rate'
+            ? displayRate(row[field])
+            : String(row[field] ?? '')
       width = Math.max(width, measure(value, false) + padding)
     }
     return {
@@ -148,6 +151,46 @@ function requestStatusDisplay(cell: CellComponent): HTMLElement {
   const label = document.createElement('span')
   label.textContent = requestStatusLabel(cell.getValue())
   return label
+}
+
+function rateDisplay(cell: CellComponent): HTMLElement {
+  const label = document.createElement('span')
+  label.textContent = displayRate(cell.getValue())
+  return label
+}
+
+function rateEditor(
+  cell: CellComponent,
+  onRendered: (callback: () => void) => void,
+  success: (value: unknown) => boolean,
+  cancel: (value: unknown) => void,
+): HTMLInputElement {
+  const original = cell.getValue()
+  const initial = displayRate(original)
+  const input = document.createElement('input')
+  input.type = 'text'
+  input.inputMode = 'decimal'
+  input.value = initial
+  input.style.width = '100%'
+  input.style.height = '100%'
+  input.style.boxSizing = 'border-box'
+  let completed = false
+  const commit = () => {
+    if (completed) return
+    completed = true
+    success(input.value === initial ? original : input.value)
+  }
+  input.addEventListener('change', commit)
+  input.addEventListener('blur', commit)
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') commit()
+    if (event.key === 'Escape' && !completed) {
+      completed = true
+      cancel(undefined)
+    }
+  })
+  onRendered(() => input.focus())
+  return input
 }
 
 function isCellEditable(
@@ -414,6 +457,26 @@ function requestColumns(
     String(tomorrow.getMonth() + 1).padStart(2, '0'),
     String(tomorrow.getDate()).padStart(2, '0'),
   ].join('-')
+  const rateColumn: ColumnDefinition = {
+    title: 'Rate',
+    field: 'Rate',
+    formatter: rateDisplay,
+    tooltip: (_event, cell) => rateDisplay(cell),
+    headerFilterFunc: (filterValue, rowValue) =>
+      displayRate(rowValue).toLowerCase().includes(String(filterValue ?? '').toLowerCase()),
+  }
+  const flightTypeColumn: ColumnDefinition = {
+    title: 'Flight Type',
+    field: 'Flight_Type',
+    minWidth: 100,
+    editable: false,
+    headerFilter: headerSelectFilter([
+      { label: 'Arrival', value: 'Arrival' },
+      { label: 'Departure', value: 'Departure' },
+    ]),
+    headerFilterFunc: (filterValue, rowValue) =>
+      filterValue === '' || String(rowValue ?? '') === filterValue,
+  }
   const hrRequestColumns: ColumnDefinition[] = role === 'HR'
     ? [
       {
@@ -425,10 +488,10 @@ function requestColumns(
         title: 'Referrer',
         field: 'Referrer',
         editable: false,
+        visible: false,
       },
       {
-        title: 'Rate',
-        field: 'Rate',
+        ...rateColumn,
         editable: false,
       },
       {
@@ -460,8 +523,8 @@ function requestColumns(
           filterValue === '' || String(rowValue ?? '').trim() === filterValue,
       },
       {
-        title: 'Rate',
-        field: 'Rate',
+        ...rateColumn,
+        editor: rateEditor,
       },
     ]
     : []
@@ -482,8 +545,9 @@ function requestColumns(
         widthGrow: 1,
         editor: airlineEditor,
       },
+      flightTypeColumn,
       { title: 'Origin', field: 'Flight_Origin', minWidth: 90, widthGrow: 0.8, visible: false },
-      { title: 'Destination', field: 'Flight_Destination', minWidth: 140, widthGrow: 1.3 },
+      { title: 'Airport', field: 'Flight_Destination', minWidth: 140, widthGrow: 1.3 },
       {
         title: 'Flight date',
         field: 'Flight_Date',
@@ -503,8 +567,9 @@ function requestColumns(
         widthGrow: 1,
         editable: false,
       },
+      flightTypeColumn,
       {
-        title: 'Destination',
+        title: 'Airport',
         field: 'Flight_Destination',
         minWidth: 140,
         widthGrow: 1.3,

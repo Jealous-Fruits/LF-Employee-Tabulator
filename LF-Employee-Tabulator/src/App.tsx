@@ -23,8 +23,11 @@ import {
   requestSnapshot,
 } from './features/employeeRequests/data'
 import {
+  clearsFlightOnSave,
+  EMPTY_FLIGHT_FIELDS,
   FLIGHT_DEFINITION_FIELDS,
   FLIGHT_FIELDS,
+  flightType,
   refreshFlightAutocompleteOptions,
   updateFlightAutocompleteOption,
   updateFlightDefinition,
@@ -111,6 +114,7 @@ function App() {
   const [approvalChangeCount, setApprovalChangeCount] = useState(0)
   const [workerWorksite, setWorkerWorksite] = useState('')
   const [workerRole, setWorkerRole] = useState('')
+  const [workerWorkProgram, setWorkerWorkProgram] = useState('')
   const [workerCount, setWorkerCount] = useState('1')
   const [workerRate, setWorkerRate] = useState('')
   const [workerError, setWorkerError] = useState('')
@@ -198,14 +202,7 @@ function App() {
   }
 
   function clearFlightAssignment(row: RowComponent) {
-    row.update({
-      Flight_Number: '',
-      Flight_Carrier: '',
-      Flight_Origin: '',
-      Flight_Destination: '',
-      Flight_Date: '',
-      Flight_Time: '',
-    })
+    row.update(EMPTY_FLIGHT_FIELDS)
   }
 
   function fillFlightDefinition(row: RowComponent, definition: Record<string, unknown>) {
@@ -249,20 +246,29 @@ function App() {
         if (operation?.kind !== 'save') return
         if (data.operationId && data.operationId !== operation.operationId) return
         setSavingState(false)
+        let clearedFlight = false
         for (const row of operation.employeeRows) {
           const savedRequestStatus = String(
             requestStatusForSave(role.current, row.Request_Status) ?? '',
           ).trim()
-          if (String(row.Request_Status ?? '').trim() !== savedRequestStatus) {
-            row.Request_Status = savedRequestStatus
-            table.current?.getRow(row.__lfRowId)?.update({
+          const clearFlight = clearsFlightOnSave(savedRequestStatus)
+          if (clearFlight || String(row.Request_Status ?? '').trim() !== savedRequestStatus) {
+            const updates = {
               Request_Status: savedRequestStatus,
-            })
+              ...(clearFlight ? EMPTY_FLIGHT_FIELDS : {}),
+              Flight_Type: flightType(savedRequestStatus, clearFlight ? '' : row.Flight_Number),
+            }
+            table.current?.getRow(row.__lfRowId)?.update(updates)
+            Object.assign(row, updates)
+            clearedFlight ||= clearFlight
           }
           row.__originalRequestStatus = savedRequestStatus
           row.__originalRequester = String(row.Requester ?? '')
           originalRows.current.set(row.__lfRowId, requestSnapshot(row))
           originalFlightRows.current.set(row.__lfRowId, flightSnapshot(row))
+        }
+        if (clearedFlight && table.current?.getHeaderFilters().length) {
+          table.current.refreshFilter()
         }
         const savedRequestStatuses = new Map(
           operation.employeeRows.map((row) => [
@@ -618,7 +624,11 @@ function App() {
             flightOptions.current,
           )
         }
+        row.update({ Flight_Type: flightType(row.getData().Request_Status, flightNumber) })
         for (const target of affectedRows) trackUpdate(target.getData() as EmployeeRow)
+        if (grid.getHeaderFilters().some((filter) => filter.field === 'Flight_Type')) {
+          grid.refreshFilter()
+        }
         return
       }
 
@@ -657,6 +667,9 @@ function App() {
 
       const rowData = row.getData() as EmployeeRow
       const flightNumber = String(rowData.Flight_Number ?? '')
+      if (field === 'Request_Status') {
+        row.update({ Flight_Type: flightType(rowData.Request_Status, flightNumber) })
+      }
       // Keep the shared flight definition and all rows using it synchronized.
       if (flightNumber && (FLIGHT_DEFINITION_FIELDS as readonly string[]).includes(field)) {
         const updates = { [field]: rowData[field] }
@@ -672,6 +685,12 @@ function App() {
         )
       }
       trackUpdate(rowData)
+      if (
+        field === 'Request_Status' &&
+        grid.getHeaderFilters().some((filter) => filter.field === 'Flight_Type')
+      ) {
+        grid.refreshFilter()
+      }
     })
     grid.on('cellEdited', (cell: CellComponent) => {
       updateEditableCellStyles(
@@ -759,7 +778,7 @@ function App() {
       const isBooked = isBookedRequestStatus(String(row.Request_Status ?? ''))
       return !row.Employee_Number ||
         (isBooked && !row.Flight_Number) ||
-        (flightChanged && !flightIsBlank &&
+        (!clearsFlightOnSave(row.Request_Status) && flightChanged && !flightIsBlank &&
           !row.Flight_Number)
     })
     if (invalidRows.length) {
@@ -864,6 +883,10 @@ function App() {
       setWorkerError('Select a role before adding workers.')
       return
     }
+    if (!workerWorkProgram) {
+      setWorkerError('Select a work program before adding workers.')
+      return
+    }
     if (!Number.isSafeInteger(count) || count < 1 || count > MAX_WORKERS_PER_ADD) {
       setWorkerError(`Enter a whole number between 1 and ${MAX_WORKERS_PER_ADD}.`)
       return
@@ -881,7 +904,7 @@ function App() {
         Employee_Number: employeeNumber,
         Worksite: workerWorksite,
         Role: workerRole,
-        WorkProgram: '',
+        WorkProgram: workerWorkProgram,
         Rate: workerRate.trim(),
         FirstName: '',
         LastName: '',
@@ -894,6 +917,7 @@ function App() {
     setTemporaryWorkers((current) => [...current, ...newWorkers])
     setWorkerWorksite('')
     setWorkerRole('')
+    setWorkerWorkProgram('')
     setWorkerCount('1')
     setWorkerRate('')
     setWorkerError('')
@@ -1089,6 +1113,8 @@ function App() {
             setWorkerWorksite={setWorkerWorksite}
             workerRole={workerRole}
             setWorkerRole={setWorkerRole}
+            workerWorkProgram={workerWorkProgram}
+            setWorkerWorkProgram={setWorkerWorkProgram}
             workerCount={workerCount}
             setWorkerCount={setWorkerCount}
             workerRate={workerRate}

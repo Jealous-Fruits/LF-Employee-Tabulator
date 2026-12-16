@@ -1,4 +1,5 @@
 import type { ApprovalDecision, EmployeeRow } from '../../types'
+import { RateInput } from '../../components/RateInput'
 
 type Props = {
   requests: EmployeeRow[]
@@ -47,13 +48,12 @@ export function ApprovalsPanel({ requests, decisions, rates, referrers, saving, 
                   <td>{String(request.Farm ?? '')}</td>
                   <td>{String(request.Role ?? '')}</td>
                   <td>
-                    <input
+                    <RateInput
                       type="text"
-                      inputMode="decimal"
                       aria-label={`Rate for ${String(request.FullName || request.Employee_Number)}`}
                       value={rates[request.__lfRowId] ?? ''}
                       disabled={saving}
-                      onChange={(event) => onRateChange(request, event.target.value)}
+                      onValueChange={(value) => onRateChange(request, value)}
                     />
                   </td>
                   <td>

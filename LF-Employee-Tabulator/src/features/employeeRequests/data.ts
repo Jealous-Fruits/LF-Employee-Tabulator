@@ -12,7 +12,7 @@ import type { UserRole } from '../../process/requestStatus'
 import { buildVisibleTabs } from '../../config/tabs'
 import { normalizeFormTableRows } from '../../config/formTables'
 import { buildAdditionalWorkerPayload } from '../additionalWorkers/model'
-import { FLIGHT_FIELDS } from './flight'
+import { clearsFlightOnSave, FLIGHT_FIELDS, flightType } from './flight'
 import {
   dateForGrid,
   dateTimeForLaser,
@@ -140,6 +140,7 @@ function buildRequestRows(
           employee.Preferred_Arrival_By,
       ),
       Flight_Number: flightNumber,
+      Flight_Type: flightType(requestStatus, flightNumber),
       Flight_Carrier: String(flight.Flight_Carrier ?? ''),
       Flight_Origin: String(flight.Flight_Origin ?? ''),
       Flight_Destination: String(flight.Flight_Destination ?? ''),
@@ -158,6 +159,7 @@ function toRequestPayload(
 ): Record<string, unknown> {
   const isPendingWorker = Number(row.Employee_Number) < 0
   const requestStatus = requestStatusForSave(role, row.Request_Status)
+  const clearFlight = clearsFlightOnSave(requestStatus)
   return {
     Employee_Number: row.Employee_Number,
     FullName: row.FullName,
@@ -188,11 +190,11 @@ function toRequestPayload(
     Request_Status: requestStatus,
     Farm: row.Farm,
     Preferred_Arrival_By: dateTimeForLaser(row.Preferred_Arrival_By, ''),
-    Flight_Number: row.Flight_Number,
-    Flight_Carrier: row.Flight_Carrier,
-    Flight_Origin: row.Flight_Origin,
-    Flight_Destination: row.Flight_Destination,
-    Flight_DateTime: dateTimeForLaser(row.Flight_Date, row.Flight_Time),
+    Flight_Number: clearFlight ? '' : row.Flight_Number,
+    Flight_Carrier: clearFlight ? '' : row.Flight_Carrier,
+    Flight_Origin: clearFlight ? '' : row.Flight_Origin,
+    Flight_Destination: clearFlight ? '' : row.Flight_Destination,
+    Flight_DateTime: clearFlight ? '' : dateTimeForLaser(row.Flight_Date, row.Flight_Time),
     PhoneNumber: row.PhoneNumber ?? '',
     Email: row.Email ?? '',
   }

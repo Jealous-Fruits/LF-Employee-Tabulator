@@ -468,6 +468,16 @@ test("additional-worker requests accept an omitted rate", () => {
   assert.equal(normalized.Status, "Requested");
 });
 
+test("additional-worker No Preference work program is written to the output set", async () => {
+  const bridge = createBridge(undefined, "Manager");
+  const worker = bridge.context.normalizeAdditionalWorkerRequest({
+    Employee_Number: "-1", Worksite: "North", Role: "Field Hand",
+    WorkProgram: "No Preference",
+  }, 0, 3);
+  await bridge.context.appendAdditionalWorkerRequestsToOutputTable([worker]);
+  assert.equal(bridge.outputRows[1].Requested_WorkProgram, "No Preference");
+});
+
 test("nonblank Rate values are written as numbers", async () => {
   const bridge = createBridge();
   await bridge.context.appendEmployeeRequestsToOutputTable([{
@@ -480,6 +490,15 @@ test("nonblank Rate values are written as numbers", async () => {
   );
   assert.equal(rateWrite.value, 18.25);
   assert.equal(typeof rateWrite.value, "number");
+});
+
+test("save summaries hide zero rates without hiding nonzero rates", () => {
+  const bridge = createBridge();
+  const worker = { Employee_Number: "-1", FirstName: "Alex", LastName: "Example", Worksite: "North" };
+  for (const rate of [0, "0", "0.00", "0e+4"]) {
+    assert.doesNotMatch(bridge.context.buildSaveSummary([{ ...worker, Rate: rate }]), /Rate:/);
+  }
+  assert.match(bridge.context.buildSaveSummary([{ ...worker, Rate: "0.25" }]), /Rate: 0\.25/);
 });
 
 test("negative rates are rejected for every save component before form writes", () => {
@@ -545,6 +564,36 @@ test("repeated saves clear nonblank numeric and DateTime fields", async () => {
   assert.equal(bridge.writes.length, writeCount);
 });
 
+test("completed travel writes blank flight fields to new and existing output sets", async () => {
+  const flight = {
+    Flight_Number: "AC123", Flight_Carrier: "Air Canada",
+    Flight_Origin: "YVR", Flight_Destination: "YLW",
+    Flight_Date: { dateStr: "2027-01-04", timeStr: "09:00:00 AM" },
+  };
+  for (const status of ["Arrived", "Home"]) {
+    for (const existing of [false, true]) {
+      const bridge = createBridge(undefined, "HR", {
+        inputRows: [{ Employee_Number: "100", Request_Status: "Flight Booked", ...flight }],
+        outputRows: existing ? [{ Employee_Number: "100", Request_Status: "Flight Booked", ...flight }] : [],
+      });
+      await bridge.context.appendEmployeeRequestsToOutputTable([{
+        Employee_Number: "100", Request_Status: status, Flight_Number: "",
+        Flight_Carrier: "", Flight_Origin: "", Flight_Destination: "", Flight_DateTime: "",
+      }]);
+      const output = bridge.outputRows[1];
+      assert.equal(output.Request_Status, status);
+      for (const field of ["Flight_Number", "Flight_Carrier", "Flight_Origin", "Flight_Destination"]) {
+        assert.equal(output[field], "", `${status} ${existing}: ${field}`);
+      }
+      if (existing) {
+        assert.deepEqual(JSON.parse(JSON.stringify(output.Flight_Date)), { dateStr: "", timeStr: "" });
+      } else {
+        assert.equal(output.Flight_Date, undefined);
+      }
+    }
+  }
+});
+
 test("ignored numeric or DateTime clears fail and roll back other writes", async () => {
   for (const [label, clear] of [
     ["Rate", { Rate: "" }],
@@ -562,6 +611,20 @@ test("ignored numeric or DateTime clears fail and roll back other writes", async
     }]), /Laserfiche did not clear output field/);
     assert.equal(bridge.outputRows[1].Request_Status, "Approved");
   }
+});
+
+test("ignored flight text clears fail and roll back the completed status", async () => {
+  const bridge = createBridge(undefined, "HR", {
+    ignoreClearFieldId: outputFieldId("Flight_Number"),
+    outputRows: [{
+      Employee_Number: "100", Request_Status: "Flight Booked", Flight_Number: "AC123",
+    }],
+  });
+  await assert.rejects(bridge.context.appendEmployeeRequestsToOutputTable([{
+    Employee_Number: "100", Request_Status: "Arrived", Flight_Number: "",
+  }]), /Laserfiche did not clear output field flightnumber/);
+  assert.equal(bridge.outputRows[1].Request_Status, "Flight Booked");
+  assert.equal(bridge.outputRows[1].Flight_Number, "AC123");
 });
 
 test("new worker rows receive unique T IDs and remain removable by local IDs", async () => {

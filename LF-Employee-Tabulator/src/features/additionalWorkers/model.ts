@@ -2,6 +2,7 @@ import type { TemporaryWorkerRow } from '../../types'
 import { isValidOptionalRate } from '../../lib/rate'
 
 const NEW_WORKER_PROGRAM_OPTIONS = [
+  'No Preference',
   'Canadian',
   'LMIA',
   '(AG-GUAT)',

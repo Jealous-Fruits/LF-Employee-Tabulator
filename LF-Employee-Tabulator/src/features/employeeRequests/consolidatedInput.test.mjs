@@ -111,6 +111,118 @@ test('consolidated pending workers retain status, details and HR gender', async 
   assert.equal(employee.Flight_Time, '09:30')
 })
 
+test('HR employee requests hide Referrer without dropping pending-worker data', async (t) => {
+  const server = await createServer({
+    configFile: false,
+    server: { middlewareMode: true },
+    appType: 'custom',
+  })
+  t.after(() => server.close())
+  const { requestColumns } = await server.ssrLoadModule(
+    '/src/features/employeeRequests/columns.ts',
+  )
+  const { buildEmployeeRequestsInitData, buildRequestRows, toRequestPayload } =
+    await server.ssrLoadModule('/src/features/employeeRequests/data.ts')
+  const referrerColumn = requestColumns([], {}, 'HR', new Map(), [])
+    .find((column) => column.field === 'Referrer')
+  assert.equal(referrerColumn.visible, false)
+  const data = buildEmployeeRequestsInitData({
+    role: 'HR',
+    tabs: { employeeRequests: {
+      employees: [],
+      flights: [],
+      pendingWorkerRequests: [{
+        Employee_Number: '-1', Request_Status: 'Requested', Referrer: 'Referral',
+      }],
+    } },
+  })
+  const [row] = buildRequestRows(data.employees, data.flights, 'HR')
+  assert.equal(row.Referrer, 'Referral')
+  assert.equal(toRequestPayload(row, 'HR').Referrer, 'Referral')
+})
+
+test('flight type is calculated from status and assigned flight without changing saved fields', async (t) => {
+  const server = await createServer({
+    configFile: false,
+    server: { middlewareMode: true },
+    appType: 'custom',
+  })
+  t.after(() => server.close())
+  const { flightType } = await server.ssrLoadModule('/src/features/employeeRequests/flight.ts')
+  const { buildRequestRows, toRequestPayload } = await server.ssrLoadModule(
+    '/src/features/employeeRequests/data.ts',
+  )
+  const { requestColumns } = await server.ssrLoadModule(
+    '/src/features/employeeRequests/columns.ts',
+  )
+  for (const status of ['Requested', 'Approved', 'Flight Booked', 'Flight Missed', 'Arrived']) {
+    assert.equal(flightType(status, 'AC1'), 'Arrival', status)
+    assert.equal(flightType(status, ' '), '', status)
+  }
+  for (const status of ['Request Return', 'Return Flight Booked', 'Home']) {
+    assert.equal(flightType(status, 'AC1'), 'Departure', status)
+    assert.equal(flightType(status, ''), '', status)
+  }
+  for (const status of ['', 'HR Refusal', 'Management Refusal', 'Cancel', 'Transfer - Returning']) {
+    assert.equal(flightType(status, 'AC1'), '', status)
+  }
+  const [row] = buildRequestRows(
+    [{ Employee_Number: '100' }],
+    [{ Employee_Number: '100', Request_Status: 'Return Flight Booked', Flight_Number: 'AC1', Flight_Destination: 'YLW' }],
+    'HR',
+  )
+  assert.equal(row.Flight_Type, 'Departure')
+  const payload = toRequestPayload(row, 'HR')
+  assert.equal(payload.Flight_Destination, 'YLW')
+  assert.equal(Object.hasOwn(payload, 'Flight_Type'), false)
+  for (const role of ['HR', 'Manager', 'SeniorManager']) {
+    const columns = requestColumns([], {}, role, new Map(), [row])
+    const typeIndex = columns.findIndex((column) => column.field === 'Flight_Type')
+    const airportIndex = columns.findIndex((column) => column.field === 'Flight_Destination')
+    assert.ok(typeIndex >= 0 && typeIndex < airportIndex, role)
+    assert.equal(columns[typeIndex].editable, false)
+    assert.equal(columns[typeIndex].headerFilterFunc('Departure', 'Departure'), true)
+    assert.equal(columns[typeIndex].headerFilterFunc('Arrival', 'Departure'), false)
+    assert.equal(columns[airportIndex].title, 'Airport')
+    if (role === 'HR') {
+      assert.equal(columns[typeIndex - 1].field, 'Flight_Carrier')
+    }
+  }
+})
+
+test('Arrived and Home saves clear flight fields without changing the staged row', async (t) => {
+  const server = await createServer({
+    configFile: false,
+    server: { middlewareMode: true },
+    appType: 'custom',
+  })
+  t.after(() => server.close())
+  const { buildRequestRows, toRequestPayload } = await server.ssrLoadModule(
+    '/src/features/employeeRequests/data.ts',
+  )
+  const [row] = buildRequestRows(
+    [{ Employee_Number: '100' }],
+    [{
+      Employee_Number: '100', Request_Status: 'Flight Booked',
+      Flight_Number: 'AC1', Flight_Carrier: 'Air Canada', Flight_Origin: 'YVR',
+      Flight_Destination: 'YLW', Flight_Date: { dateStr: '2027-03-01', timeStr: '09:30:00 AM' },
+    }],
+    'HR',
+  )
+  for (const status of ['Arrived', 'Home']) {
+    const staged = { ...row, Request_Status: status }
+    const payload = toRequestPayload(staged, 'HR')
+    for (const field of ['Flight_Number', 'Flight_Carrier', 'Flight_Origin', 'Flight_Destination', 'Flight_DateTime']) {
+      assert.equal(payload[field], '', `${status}: ${field}`)
+    }
+    assert.equal(staged.Flight_Number, 'AC1')
+    assert.equal(staged.Flight_Date, '2027-03-01')
+  }
+  const unchanged = toRequestPayload(row, 'HR')
+  assert.equal(unchanged.Flight_Number, 'AC1')
+  assert.deepEqual(unchanged.Flight_DateTime, { dateStr: '2027-03-01', timeStr: '09:30:00 AM' })
+})
+
 test('optional rates accept zero and positive numbers, but reject negative or invalid values', async (t) => {
   const server = await createServer({
     configFile: false,
@@ -133,6 +245,93 @@ test('optional rates accept zero and positive numbers, but reject negative or in
     'Rate must be a non-negative number or blank',
   ])
   assert.deepEqual(additionalWorkerValidationErrors({ ...worker, Rate: '' }), [])
+})
+
+test('new-worker work program is required and No Preference is available in both controls', async (t) => {
+  const server = await createServer({
+    configFile: false,
+    server: { middlewareMode: true },
+    appType: 'custom',
+  })
+  t.after(() => server.close())
+  const { AdditionalWorkersPanel } = await server.ssrLoadModule(
+    '/src/features/additionalWorkers/AdditionalWorkersPanel.tsx',
+  )
+  const { additionalWorkerValidationErrors, buildAdditionalWorkerPayload } =
+    await server.ssrLoadModule('/src/features/additionalWorkers/model.ts')
+  const worker = {
+    __lfRowId: 'temporary-worker--1', Employee_Number: '-1', Worksite: 'North',
+    Role: 'Field Hand', WorkProgram: 'No Preference', Rate: '', FirstName: '',
+    LastName: '', Referrer: '', PhoneNumber: '', Email: '', Saved: false,
+  }
+  assert.deepEqual(additionalWorkerValidationErrors(worker), [])
+  assert.deepEqual(additionalWorkerValidationErrors({ ...worker, WorkProgram: '' }), ['Work Program'])
+  assert.equal(buildAdditionalWorkerPayload(worker).WorkProgram, 'No Preference')
+  const noop = () => {}
+  const markup = renderToStaticMarkup(createElement(AdditionalWorkersPanel, {
+    workerWorksite: 'North', setWorkerWorksite: noop,
+    workerRole: 'Field Hand', setWorkerRole: noop,
+    workerWorkProgram: '', setWorkerWorkProgram: noop,
+    workerCount: '1', setWorkerCount: noop, workerRate: '', setWorkerRate: noop,
+    worksites: ['North'], ready: true, saving: false, addTemporaryWorkers: noop,
+    workerError: '', temporaryWorkers: [worker], currentRequests: [],
+    updateTemporaryWorker: noop, removeTemporaryWorker: noop, unsavedWorkerCount: 1,
+  }))
+  assert.equal((markup.match(/value="No Preference"/g) ?? []).length, 2)
+  assert.match(markup, /<label>Work Program<select[^>]*required/)
+})
+
+test('zero rates display as blanks without changing grid or input values', async (t) => {
+  const server = await createServer({
+    configFile: false,
+    server: { middlewareMode: true },
+    appType: 'custom',
+  })
+  t.after(() => server.close())
+  const { displayRate } = await server.ssrLoadModule('/src/lib/rate.ts')
+  const { RateInput } = await server.ssrLoadModule('/src/components/RateInput.tsx')
+  const { requestColumns } = await server.ssrLoadModule(
+    '/src/features/employeeRequests/columns.ts',
+  )
+  for (const value of [0, '0', '0.00', ' 0.000 ', '-0', '0e+4']) {
+    assert.equal(displayRate(value), '')
+  }
+  for (const value of ['0.01', '10', '1e-1000', 'invalid']) {
+    assert.equal(displayRate(value), value)
+  }
+  const renderInput = (value) => renderToStaticMarkup(
+    createElement(RateInput, { value, onValueChange() {} }),
+  )
+  assert.match(renderInput('0.00'), /value=""/)
+  assert.match(renderInput('0.25'), /value="0.25"/)
+
+  const originalDocument = globalThis.document
+  globalThis.document = {
+    createElement: () => ({
+      textContent: '', value: '', style: {}, events: {},
+      addEventListener(event, callback) { this.events[event] = callback },
+    }),
+  }
+  t.after(() => {
+    if (originalDocument === undefined) delete globalThis.document
+    else globalThis.document = originalDocument
+  })
+  for (const role of ['HR', 'Manager', 'SeniorManager']) {
+    const column = requestColumns([], {}, role, new Map(), [])
+      .find((definition) => definition.field === 'Rate')
+    const cell = { getValue: () => '0.00' }
+    assert.equal(column.formatter(cell).textContent, '')
+    assert.equal(column.tooltip({}, cell).textContent, '')
+    assert.equal(column.headerFilterFunc('0', '0.00'), false)
+    assert.equal(column.headerFilterFunc('0', '20'), true)
+    if (role !== 'HR') {
+      let saved
+      const input = column.editor(cell, () => {}, (value) => { saved = value }, () => {})
+      assert.equal(input.value, '')
+      input.events.blur()
+      assert.equal(saved, '0.00')
+    }
+  }
 })
 
 test('approval-only rates and referrers retain other managers’ data without changing grid privacy', async (t) => {

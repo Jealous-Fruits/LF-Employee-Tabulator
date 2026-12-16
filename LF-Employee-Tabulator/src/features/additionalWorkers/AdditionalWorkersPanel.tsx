@@ -6,12 +6,16 @@ import {
 } from './model'
 import { WORKER_ROLE_OPTIONS } from '../../config/workerRoles'
 import { requestStatusLabel } from '../../process/requestStatus'
+import { RateInput } from '../../components/RateInput'
+import { displayRate } from '../../lib/rate'
 
 type Props = {
   workerWorksite: string
   setWorkerWorksite: (value: string) => void
   workerRole: string
   setWorkerRole: (value: string) => void
+  workerWorkProgram: string
+  setWorkerWorkProgram: (value: string) => void
   workerCount: string
   setWorkerCount: (value: string) => void
   workerRate: string
@@ -29,7 +33,7 @@ type Props = {
 }
 
 export function AdditionalWorkersPanel(props: Props) {
-  const { workerWorksite, setWorkerWorksite, workerRole, setWorkerRole, workerCount, setWorkerCount, workerRate, setWorkerRate, worksites, ready, saving, addTemporaryWorkers, workerError, temporaryWorkers, currentRequests, updateTemporaryWorker, removeTemporaryWorker, unsavedWorkerCount } = props
+  const { workerWorksite, setWorkerWorksite, workerRole, setWorkerRole, workerWorkProgram, setWorkerWorkProgram, workerCount, setWorkerCount, workerRate, setWorkerRate, worksites, ready, saving, addTemporaryWorkers, workerError, temporaryWorkers, currentRequests, updateTemporaryWorker, removeTemporaryWorker, unsavedWorkerCount } = props
   return (
           <div id="additional-workers-panel" role="tabpanel" aria-labelledby="additional-workers-tab">
             {/* Controls and editable list for workers requested beyond current employees. */}
@@ -59,7 +63,7 @@ export function AdditionalWorkersPanel(props: Props) {
                             <td>{request.Worksite}</td>
                             <td>{request.Role}</td>
                             <td>{request.WorkProgram}</td>
-                            <td>{request.Rate}</td>
+                            <td>{displayRate(request.Rate)}</td>
                             <td>{request.FirstName}</td>
                             <td>{request.LastName}</td>
                             <td>{requestStatusLabel(request.Status)}</td>
@@ -75,7 +79,7 @@ export function AdditionalWorkersPanel(props: Props) {
               </section>
               <section aria-labelledby="new-worker-requests-title">
               <h3 id="new-worker-requests-title">New Requests</h3>
-              <p className="worker-request-intro">Select a Worksite, Role, and quantity to add rows together. Rate is optional. Each new row remains editable before Save for Review; Work Program is required, while First Name and Last Name must be entered together. If names are entered, also provide a Referrer and at least one contact method.</p>
+              <p className="worker-request-intro">Select a Worksite, Role, Work Program, and quantity to add rows together. Rate is optional. Each new row remains editable before Save for Review; First Name and Last Name must be entered together. If names are entered, also provide a Referrer and at least one contact method.</p>
               <div className="worker-request-controls">
                 <label>
                   Worksite
@@ -89,6 +93,13 @@ export function AdditionalWorkersPanel(props: Props) {
                   <select value={workerRole} onChange={(event) => setWorkerRole(event.target.value)} disabled={!ready || saving} required>
                     <option value="">Select a role</option>
                     {WORKER_ROLE_OPTIONS.map((role) => <option key={role} value={role}>{role}</option>)}
+                  </select>
+                </label>
+                <label>
+                  Work Program
+                  <select value={workerWorkProgram} onChange={(event) => setWorkerWorkProgram(event.target.value)} disabled={!ready || saving} required>
+                    <option value="">Select a work program</option>
+                    {NEW_WORKER_PROGRAM_OPTIONS.map((program) => <option key={program} value={program}>{program}</option>)}
                   </select>
                 </label>
                 <label>
@@ -106,10 +117,9 @@ export function AdditionalWorkersPanel(props: Props) {
                 </label>
                 <label>
                   Rate (optional)
-                  <input
-                    inputMode="decimal"
+                  <RateInput
                     value={workerRate}
-                    onChange={(event) => setWorkerRate(event.target.value)}
+                    onValueChange={setWorkerRate}
                     disabled={!ready || saving}
                   />
                 </label>
@@ -149,7 +159,7 @@ export function AdditionalWorkersPanel(props: Props) {
                               {NEW_WORKER_PROGRAM_OPTIONS.map((program) => <option key={program} value={program}>{program}</option>)}
                             </select>
                           </td>
-                          <td><input aria-label={`Rate for new worker request ${index + 1}`} inputMode="decimal" value={worker.Rate} onChange={(event) => updateTemporaryWorker(worker.__lfRowId, 'Rate', event.target.value)} disabled={saving || worker.Saved} /></td>
+                          <td><RateInput aria-label={`Rate for new worker request ${index + 1}`} value={worker.Rate} onValueChange={(value) => updateTemporaryWorker(worker.__lfRowId, 'Rate', value)} disabled={saving || worker.Saved} /></td>
                           <td><input aria-label={`First name for new worker request ${index + 1}`} value={worker.FirstName} onChange={(event) => updateTemporaryWorker(worker.__lfRowId, 'FirstName', event.target.value)} disabled={saving || worker.Saved} /></td>
                           <td><input aria-label={`Last name for new worker request ${index + 1}`} value={worker.LastName} onChange={(event) => updateTemporaryWorker(worker.__lfRowId, 'LastName', event.target.value)} disabled={saving || worker.Saved} /></td>
                           <td><input aria-label={`Referrer for new worker request ${index + 1}`} value={worker.Referrer} onChange={(event) => updateTemporaryWorker(worker.__lfRowId, 'Referrer', event.target.value)} disabled={saving || worker.Saved} /></td>

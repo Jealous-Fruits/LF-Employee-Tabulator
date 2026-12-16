@@ -11,6 +11,7 @@ export type RequestRow = EmployeeRow & {
   Farm: string
   Preferred_Arrival_By: string
   Flight_Number: string
+  Flight_Type: 'Arrival' | 'Departure' | ''
   Flight_Carrier: string
   Flight_Origin: string
   Flight_Destination: string

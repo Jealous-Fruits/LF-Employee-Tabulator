@@ -178,8 +178,9 @@ The bridge keeps its own allow-list (`TAB_DEFINITIONS` in form.js, keyed by save
 - Every editable Role control and the employee-grid Role header filter use `config/workerRoles.ts`. Read-only Role displays (Approvals and Current Requests) remain text.
 - HR has a visible, read-only Role column.
 - The Work Program header filter is a dropdown derived from the distinct nonblank `Workprogram` values in the loaded rows; the default `All` option clears the filter.
-- HR adds Birthdate, Gender, Requester, Referrer, Rate (read-only), Flight number, Airline (select), Destination, Flight date, and Flight time. **HR's Origin column is hidden**, but Origin stays in the data and the save.
-- Managers add Requester, Role, and Rate, plus read-only Origin, Destination, Flight date, and Flight time. Managers see no flight number, carrier, Birthdate, or Gender.
+- HR adds Birthdate, Gender, Requester, Rate (read-only), Flight number, Airline (select), Flight Type, Airport, Flight date, and Flight time. **HR's Origin and Referrer columns are hidden**; saves continue to preserve those fields.
+- Managers add Requester, Role, and Rate, plus read-only Origin, Flight Type, Airport, Flight date, and Flight time. Managers see no flight number, carrier, Birthdate, or Gender.
+- Flight Type is calculated from Request status only when a flight number is present: Requested, Approved, Flight Booked, Flight Missed, and Arrived are Arrival; Request Return, Return Flight Booked, and Home are Departure; other statuses are blank. Airport displays `Flight_Destination`. Flight Type is not saved.
 
 **Visibility rules (applied during data normalization, not CSS):**
 - Managers see Rate only on rows where they are the Requester; otherwise Rate is blanked in `buildRequestRows`.
@@ -211,11 +212,12 @@ The bridge keeps its own allow-list (`TAB_DEFINITIONS` in form.js, keyed by save
 - Entering an unknown number clears those fields for manual entry and registers a new definition.
 - Editing a definition field (carrier, origin, destination, date, or time) **propagates to every grid row with the same flight number** and marks each one dirty.
 - Autocomplete offers only flights later today or in the future.
+- Saving a request as `Arrived` or `Home` clears its flight assignment in output set 211 and, after acknowledgement, in the grid. Staged status changes retain the flight until saved.
 - Airline is limited to `AIRLINE_OPTIONS`; existing nonlisted values are preserved.
 
 ### Additional workers
 
-- Bulk-add controls require Worksite, Role, and quantity (1–1000); Rate is optional. Clicking Add creates that many rows with Worksite, Role, and Rate prefilled.
+- Bulk-add controls require Worksite, Role, Work Program, and quantity (1–1000); Rate is optional. Clicking Add prefills each row with those selections. Work Program includes `No Preference`.
 - Each created row has `__lfRowId = temporary-worker-{n}`, a negative `Employee_Number`, and editable Worksite, Role, WorkProgram, Rate, and contact fields until Save for Review.
 - Required row fields: Worksite, Role, WorkProgram.
 - Rate is optional, but nonblank rates must be finite and non-negative in the app and bridge for all request types.

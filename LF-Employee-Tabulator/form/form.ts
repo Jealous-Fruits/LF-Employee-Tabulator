@@ -1170,7 +1170,10 @@ function buildSaveSummary(requests: BridgeRow[]) {
       if (request.Role) details.push(`Role: ${request.Role}`);
       if (request.WorkProgram)
         details.push(`Work Program: ${request.WorkProgram}`);
-      if (request.Rate) details.push(`Rate: ${request.Rate}`);
+      const rate = String(request.Rate ?? "").trim();
+      if (rate && !/^[+-]?(?:0+\.?0*|\.0+)(?:e[+-]?\d+)?$/i.test(rate)) {
+        details.push(`Rate: ${rate}`);
+      }
       if (request.Referrer) details.push(`Referrer: ${request.Referrer}`);
       if (phoneNumber) details.push(`Phone: ${phoneNumber}`);
       if (email) details.push(`Email: ${email}`);
@@ -1706,6 +1709,14 @@ async function upsertOutputSets(
         }
       } else {
         value = fieldValue.value == null ? "" : String(fieldValue.value);
+        if (
+          !isNew &&
+          ["flightnumber", "flightcarrier", "flightorigin", "flightdestination"].includes(key) &&
+          value === "" &&
+          !isBlankTableValue(existingValue)
+        ) {
+          clearing = true;
+        }
       }
       if (
         (key === "requestedarrival" || key === "flightdate") &&
