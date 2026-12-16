@@ -859,7 +859,7 @@
   white-space: nowrap;
 }
 
-.tabulator .tabulator-cell.hr-full-name {
+.tabulator .tabulator-cell.wrapped-full-name {
   white-space: pre-line;
   overflow-wrap: anywhere;
 }

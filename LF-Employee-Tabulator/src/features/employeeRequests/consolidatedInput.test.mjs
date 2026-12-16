@@ -1,6 +1,55 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { createServer } from 'vite'
+
+test('loading progress starts indeterminate and becomes determinate when requirements arrive', async (t) => {
+  const server = await createServer({
+    configFile: false,
+    server: { middlewareMode: true },
+    appType: 'custom',
+  })
+  t.after(() => server.close())
+  const { EmployeeRequestsPanel } = await server.ssrLoadModule(
+    '/src/features/employeeRequests/EmployeeRequestsPanel.tsx',
+  )
+  const props = {
+    tableElement: { current: null },
+    ready: false,
+    loading: true,
+    message: 'Waiting for employee data',
+    rowCount: 0,
+    changeCount: 0,
+    role: null,
+    loadingProgress: null,
+  }
+  const render = (overrides = {}) => renderToStaticMarkup(
+    createElement(EmployeeRequestsPanel, { ...props, ...overrides }),
+  )
+  const initial = render()
+  assert.match(initial, /<progress[^>]*aria-label="Loading employee data"/)
+  assert.doesNotMatch(initial, /<progress[^>]*value=/)
+  const emptyRequirements = render({ loadingProgress: { role: null, components: [] } })
+  assert.doesNotMatch(emptyRequirements, /<progress[^>]*value=/)
+  const loaded = render({
+    loadingProgress: {
+      role: 'HR',
+      components: [
+        { name: 'employees', label: 'Employees', loaded: true, required: true },
+        { name: 'worksites', label: 'Worksites', loaded: false, required: true },
+      ],
+    },
+  })
+  assert.match(loaded, /1 of 2 required components loaded/)
+  assert.match(loaded, /<progress[^>]*max="2"[^>]*value="1"/)
+  assert.match(loaded, /Employees/)
+  assert.match(loaded, /Worksites/)
+  const failed = render({ loading: false, message: 'Initialization failed' })
+  assert.match(failed, /Initialization failed/)
+  assert.doesNotMatch(failed, /<progress|Connecting to the Laserfiche form/)
+  assert.doesNotMatch(render({ ready: true }), /<progress/)
+})
 
 test('consolidated pending workers retain status, details and HR gender', async (t) => {
   const server = await createServer({
@@ -240,7 +289,7 @@ test('work programs split before parentheses for display and sizing without chan
   assert.equal(rows[0].Workprogram, value)
 })
 
-test('HR names wrap for display without changing names or manager columns', async (t) => {
+test('full names wrap for every role without changing stored names', async (t) => {
   const server = await createServer({
     configFile: false,
     server: { middlewareMode: true },
@@ -250,14 +299,6 @@ test('HR names wrap for display without changing names or manager columns', asyn
   const { requestColumns } = await server.ssrLoadModule(
     '/src/features/employeeRequests/columns.ts',
   )
-  const nameColumn = (role) => requestColumns([], {}, role, new Map(), [])
-    .find((column) => column.field === 'FullName')
-  const hr = nameColumn('HR')
-  const manager = nameColumn('Manager')
-  assert.ok(hr.minWidth < manager.minWidth)
-  assert.equal(hr.variableHeight, true)
-  assert.equal(manager.formatter, undefined)
-
   const originalDocument = globalThis.document
   globalThis.document = { createElement: () => ({ textContent: '' }) }
   t.after(() => {
@@ -265,14 +306,21 @@ test('HR names wrap for display without changing names or manager columns', asyn
     else globalThis.document = originalDocument
   })
 
-  for (const [value, expected] of [
-    ['Diaz Rodriguez, Camila', 'Diaz Rodriguez,\nCamila'],
-    ['', ''],
-    ['Unformatted name', 'Unformatted name'],
-    ['<em>Example</em>, Ana', '<em>Example</em>,\nAna'],
-  ]) {
-    const cell = { getValue: () => value }
-    assert.equal(hr.formatter(cell).textContent, expected)
-    assert.equal(cell.getValue(), value)
+  for (const role of ['HR', 'Manager', 'SeniorManager']) {
+    const column = requestColumns([], {}, role, new Map(), [])
+      .find((item) => item.field === 'FullName')
+    assert.equal(column.minWidth, 120)
+    assert.equal(column.widthGrow, 1)
+    assert.equal(column.variableHeight, true)
+    for (const [value, expected] of [
+      ['Diaz Rodriguez, Camila', 'Diaz Rodriguez,\nCamila'],
+      ['', ''],
+      ['Unformatted name', 'Unformatted name'],
+      ['<em>Example</em>, Ana', '<em>Example</em>,\nAna'],
+    ]) {
+      const cell = { getValue: () => value }
+      assert.equal(column.formatter(cell).textContent, expected)
+      assert.equal(cell.getValue(), value)
+    }
   }
 })

@@ -41,7 +41,7 @@ The Current Status, Request Status, and Work Program header filters are dropdown
 
 Requester, Referrer, Rate, Role, Worksite, Gender, Status, Request, and Work Program initially fit their loaded values up to 180 pixels; longer values wrap. Work Program values also break before ` (`. These columns can be manually narrowed to 40 pixels.
 
-In the HR grid, full names wrap after the comma to reduce the column width; filtering and saved data use the original name.
+In the employee grid, full names wrap after the comma to reduce the column width; filtering and saved data use the original name.
 
 The **Additional workers** tab separates read-only **Current Requests** from new requests entered in the app. Input requests use unique negative `Employee_Number` values; Managers can cancel only their own. New workers have a required Worksite, Role and Work Program; Rate is optional. First and Last Name must both be provided or both blank; when provided, Referrer and Phone Number or Email are also required. New workers receive a unique `T`-prefixed `Employee_Number` in the output set; existing pending-worker updates retain their negative identifier. Saved new-worker rows can be removed before form submission.
 
@@ -66,7 +66,7 @@ The employee grid labels the employee's existing status as **Status** and the re
 
 The hosted iframe is already embedded in the form. The LFForm sandbox sends `employee-tabulator:hello` to child frames using the exact hosted origin as `targetOrigin`, retrying for up to 60 seconds. The hosted page accepts messages only from `https://sandbox-forms.laserfiche.ca`, replies to the hello sender with `employee-tabulator:ready`, then accepts init and save acknowledgements only from that same sandbox window. Messages back to Laserfiche target the sandbox origin; the page does not use `window.parent` as the data channel.
 
-While the page waits for initialization, the bridge sends `employee-tabulator:loading-progress` updates. The version 3 `employee-tabulator:init` payload contains rows keyed by Laserfiche labels and discovered column metadata. `src/config/formTables.ts` maps labels to application fields and reports missing or unexpected columns. The app still accepts legacy version 2 packages. The following illustrates the compatibility-shaped payload; management-set rows supply both `flights` and `pendingWorkerRequests`:
+While the page waits for initialization, an indeterminate progress bar is shown until the bridge sends `employee-tabulator:loading-progress` updates with the required components. The version 3 `employee-tabulator:init` payload contains rows keyed by Laserfiche labels and discovered column metadata. `src/config/formTables.ts` maps labels to application fields and reports missing or unexpected columns. The app still accepts legacy version 2 packages. The following illustrates the compatibility-shaped payload; management-set rows supply both `flights` and `pendingWorkerRequests`:
 
 ```js
 {

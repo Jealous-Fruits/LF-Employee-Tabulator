@@ -5,6 +5,7 @@ import { isManagerRole } from '../../process/requestStatus'
 type Props = {
   tableElement: RefObject<HTMLDivElement | null>
   ready: boolean
+  loading: boolean
   message: string
   rowCount: number
   changeCount: number
@@ -21,7 +22,7 @@ type Props = {
 }
 
 export function EmployeeRequestsPanel(props: Props) {
-  const { tableElement, ready, message, rowCount, changeCount, role, loadingProgress } = props
+  const { tableElement, ready, loading, message, rowCount, changeCount, role, loadingProgress } = props
   const title = isManagerRole(role)
     ? 'Manager hiring requests'
     : role === 'HR'
@@ -37,7 +38,7 @@ export function EmployeeRequestsPanel(props: Props) {
           <div className="empty-state loading-state">
             <div className="empty-mark" aria-hidden="true">↘</div>
             <strong>{message}</strong>
-            {loadingProgress ? (
+            {loading && loadingProgress && loadingProgress.components.length > 0 ? (
               <>
                 <span>
                   {loadingProgress.components.filter((component) => component.loaded).length} of{' '}
@@ -46,6 +47,7 @@ export function EmployeeRequestsPanel(props: Props) {
                 </span>
                 <progress
                   className="loading-progress"
+                  aria-label="Loading employee data"
                   max={loadingProgress.components.length}
                   value={loadingProgress.components.filter((component) => component.loaded).length}
                 />
@@ -64,9 +66,12 @@ export function EmployeeRequestsPanel(props: Props) {
                   ))}
                 </ul>
               </>
-            ) : (
-              <span>Connecting to the Laserfiche form and checking required data components.</span>
-            )}
+            ) : loading ? (
+              <>
+                <span>Connecting to the Laserfiche form and checking required data components.</span>
+                <progress className="loading-progress" aria-label="Loading employee data" />
+              </>
+            ) : null}
           </div>
         ) : (
           <div className="table-host"><div ref={tableElement} /></div>

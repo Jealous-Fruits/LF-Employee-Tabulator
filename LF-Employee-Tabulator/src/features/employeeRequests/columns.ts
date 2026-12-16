@@ -543,18 +543,16 @@ function requestColumns(
     {
       title: 'Full name',
       field: 'FullName',
-      minWidth: role === 'HR' ? 120 : 180,
-      widthGrow: role === 'HR' ? 1 : 1.6,
+      minWidth: 120,
+      widthGrow: 1,
       editable: false,
-      ...(role === 'HR' ? {
-        cssClass: 'hr-full-name',
-        variableHeight: true,
-        formatter: (cell: CellComponent) => {
-          const name = document.createElement('span')
-          name.textContent = String(cell.getValue() ?? '').replace(/,\s*/, ',\n')
-          return name
-        },
-      } : {}),
+      cssClass: 'wrapped-full-name',
+      variableHeight: true,
+      formatter: (cell: CellComponent) => {
+        const name = document.createElement('span')
+        name.textContent = String(cell.getValue() ?? '').replace(/,\s*/, ',\n')
+        return name
+      },
     },
     {
       title: 'Work Program',

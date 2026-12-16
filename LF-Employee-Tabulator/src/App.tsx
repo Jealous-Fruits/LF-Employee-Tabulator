@@ -111,6 +111,7 @@ function App() {
   const [workerRate, setWorkerRate] = useState('')
   const [workerError, setWorkerError] = useState('')
   const [ready, setReady] = useState(false)
+  const [loadError, setLoadError] = useState(false)
   const [message, setMessage] = useState('Waiting for employee data from Laserfiche')
   const [loadingProgress, setLoadingProgress] = useState<LoadingProgress | null>(null)
   const [changeCount, setChangeCount] = useState(0)
@@ -382,6 +383,7 @@ function App() {
         payload.schemaVersion !== 3
       ) {
         setReady(false)
+        setLoadError(true)
         setMessage(`Unsupported employee data schema version: ${String(payload.schemaVersion)}.`)
         return
       }
@@ -401,6 +403,7 @@ function App() {
       } catch (error) {
         console.error('[Employee Tabulator] could not normalize pending worker requests', error)
         setReady(false)
+        setLoadError(true)
         setMessage(`Pending worker requests could not be loaded: ${String(error)}`)
         return
       }
@@ -416,6 +419,7 @@ function App() {
         setActiveTab('employee-requests')
         clearFlightCsv()
         setReady(false)
+        setLoadError(true)
         setRowCount(0)
         setMessage('Employee data must include Role "HR", "Manager", or "SeniorManager".')
         return
@@ -429,6 +433,7 @@ function App() {
         setActiveTab('employee-requests')
         clearFlightCsv()
         setReady(false)
+        setLoadError(true)
         setRowCount(0)
         setMessage('Employee data must include employees, worksites, and flights.')
         return
@@ -513,6 +518,7 @@ function App() {
       setRows(normalizedRows)
       setTransferSourceRows(normalizedRows.map((row) => ({ ...row })))
       setRowCount(normalizedRows.length)
+      setLoadError(false)
       setReady(true)
       setMessage('')
     }
@@ -1006,6 +1012,7 @@ function App() {
           <EmployeeRequestsPanel
             tableElement={tableElement}
             ready={ready}
+            loading={!loadError}
             message={message}
             rowCount={rowCount}
             changeCount={changeCount}
