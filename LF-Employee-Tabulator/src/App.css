@@ -864,6 +864,15 @@
   overflow-wrap: anywhere;
 }
 
+.tabulator .tabulator-cell.content-sized-cell {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.tabulator .tabulator-cell.content-sized-cell[tabulator-field='Workprogram'] {
+  white-space: pre-line;
+}
+
 .tabulator .tabulator-cell.is-editable {
   background-color: #fbf1ed;
   box-shadow: inset 0 0 0 1px #e7c7ba, inset 0 -2px 0 #c5866d;

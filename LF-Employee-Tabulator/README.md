@@ -39,6 +39,8 @@ The Current Status, Request Status, and Work Program header filters are dropdown
 
 `Management Refusal` displays as `Mgmt. Refusal`; the stored status remains unchanged.
 
+Requester, Referrer, Rate, Role, Worksite, Gender, Status, Request, and Work Program initially fit their loaded values up to 180 pixels; longer values wrap. Work Program values also break before ` (`. These columns can be manually narrowed to 40 pixels.
+
 In the HR grid, full names wrap after the comma to reduce the column width; filtering and saved data use the original name.
 
 The **Additional workers** tab separates read-only **Current Requests** from new requests entered in the app. Input requests use unique negative `Employee_Number` values; Managers can cancel only their own. New workers have a required Worksite, Role and Work Program; Rate is optional. First and Last Name must both be provided or both blank; when provided, Referrer and Phone Number or Email are also required. New workers receive a unique `T`-prefixed `Employee_Number` in the output set; existing pending-worker updates retain their negative identifier. Saved new-worker rows can be removed before form submission.

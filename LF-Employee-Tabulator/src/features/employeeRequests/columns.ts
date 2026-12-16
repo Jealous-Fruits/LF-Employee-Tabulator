@@ -77,6 +77,71 @@ function flightNumberEditor(
 const EMPTY_REQUEST_STATUS_FILTER = '__empty_request_status__'
 const EMPTY_FARM_FILTER = '__empty_farm__'
 
+const CONTENT_SIZED_FIELDS = new Set([
+  'Requester', 'Referrer', 'Rate', 'Role', 'Farm', 'Gender', 'Status', 'Request_Status', 'Workprogram',
+])
+const CONTENT_COLUMN_MIN_WIDTH = 40
+const CONTENT_COLUMN_DEFAULT_MIN_WIDTH = 60
+const CONTENT_COLUMN_DEFAULT_MAX_WIDTH = 180
+
+function workProgramLabel(value: unknown): string {
+  return String(value ?? '').replace(' (', '\n(')
+}
+
+function createRequestTextMeasurer(host: HTMLElement): (text: string, header: boolean) => number {
+  const probe = document.createElement('div')
+  probe.className = 'tabulator'
+  probe.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none'
+  const cell = document.createElement('div')
+  cell.className = 'tabulator-cell'
+  const header = document.createElement('div')
+  header.className = 'tabulator-header'
+  probe.append(cell, header)
+  host.append(probe)
+  const cellFont = getComputedStyle(cell).font
+  const headerFont = getComputedStyle(header).font
+  probe.remove()
+
+  const context = document.createElement('canvas').getContext('2d')
+  if (!context) throw new Error('Unable to measure employee request column widths.')
+  return (text, isHeader) => {
+    context.font = isHeader ? headerFont : cellFont
+    return text.split(/\r?\n/).reduce(
+      (width, line) => Math.max(width, context.measureText(line).width),
+      0,
+    )
+  }
+}
+
+function sizeRequestColumns(
+  columns: ColumnDefinition[],
+  rows: EmployeeRow[],
+  measure: (text: string, header: boolean) => number,
+): ColumnDefinition[] {
+  return columns.map((column) => {
+    const field = column.field
+    if (!field || !CONTENT_SIZED_FIELDS.has(field)) return column
+    let width = Math.max(CONTENT_COLUMN_DEFAULT_MIN_WIDTH, measure(String(column.title ?? ''), true) + 32)
+    const padding = field === 'Farm' || field === 'Request_Status' ? 30 : 16
+    for (const row of rows) {
+      if (width >= CONTENT_COLUMN_DEFAULT_MAX_WIDTH) break
+      const value = field === 'Request_Status'
+        ? requestStatusLabel(row[field])
+        : field === 'Workprogram'
+          ? workProgramLabel(row[field])
+          : String(row[field] ?? '')
+      width = Math.max(width, measure(value, false) + padding)
+    }
+    return {
+      ...column,
+      width: Math.min(CONTENT_COLUMN_DEFAULT_MAX_WIDTH, Math.ceil(width)),
+      minWidth: CONTENT_COLUMN_MIN_WIDTH,
+      variableHeight: true,
+      cssClass: 'content-sized-cell',
+    }
+  })
+}
+
 function requestStatusDisplay(cell: CellComponent): HTMLElement {
   const label = document.createElement('span')
   label.textContent = requestStatusLabel(cell.getValue())
@@ -352,29 +417,21 @@ function requestColumns(
       {
         title: 'Requester',
         field: 'Requester',
-        minWidth: 140,
-        widthGrow: 1.4,
         editable: false,
       },
       {
         title: 'Referrer',
         field: 'Referrer',
-        minWidth: 130,
-        widthGrow: 1.2,
         editable: false,
       },
       {
         title: 'Rate',
         field: 'Rate',
-        minWidth: 78,
-        widthGrow: 0.7,
         editable: false,
       },
       {
         title: 'Role',
         field: 'Role',
-        minWidth: 105,
-        widthGrow: 0.9,
         editable: false,
       },
     ]
@@ -384,15 +441,11 @@ function requestColumns(
       {
         title: 'Requester',
         field: 'Requester',
-        minWidth: 140,
-        widthGrow: 1.4,
         editable: false,
       },
       {
         title: 'Role',
         field: 'Role',
-        minWidth: 105,
-        widthGrow: 0.9,
         editor: 'list',
         editorParams: { values: WORKER_ROLE_OPTIONS, clearable: true },
         headerFilter: headerSelectFilter(
@@ -407,8 +460,6 @@ function requestColumns(
       {
         title: 'Rate',
         field: 'Rate',
-        minWidth: 78,
-        widthGrow: 0.7,
       },
     ]
     : []
@@ -479,8 +530,6 @@ function requestColumns(
       {
         title: 'Gender',
         field: 'Gender',
-        minWidth: 70,
-        widthGrow: 0.5,
         editor: 'list',
         editorParams: { values: ['M', 'F'], clearable: false },
       },
@@ -508,9 +557,12 @@ function requestColumns(
     {
       title: 'Work Program',
       field: 'Workprogram',
-      minWidth: 125,
-      widthGrow: 1.1,
       editable: false,
+      formatter: (cell) => {
+        const label = document.createElement('span')
+        label.textContent = workProgramLabel(cell.getValue())
+        return label
+      },
       headerFilter: headerSelectFilter(
         workProgramValues.map((workProgram) => ({
           label: workProgram,
@@ -524,8 +576,6 @@ function requestColumns(
     {
       title: 'Status',
       field: 'Status',
-      minWidth: 90,
-      widthGrow: 0.8,
       editable: false,
       headerFilter: headerSelectFilter(
         statusValues.map((status) => ({ label: status, value: status })),
@@ -536,8 +586,6 @@ function requestColumns(
     {
       title: 'Request',
       field: 'Request_Status',
-      minWidth: 110,
-      widthGrow: 0.9,
       formatter: requestStatusDisplay,
       tooltip: (_event, cell) => requestStatusDisplay(cell),
       editor: (cell, onRendered, success, cancel) =>
@@ -572,8 +620,6 @@ function requestColumns(
     {
       title: 'Worksite',
       field: 'Farm',
-      minWidth: 110,
-      widthGrow: 1,
       editor: 'list',
       editorParams: { values: ['', ...worksites] },
       headerFilter: headerSelectFilter([
@@ -600,4 +646,10 @@ function requestColumns(
 }
 
 // Own the form connection, grid lifecycle, pending changes, and request workflows.
-export { isCellEditable, updateEditableCellStyles, requestColumns }
+export {
+  createRequestTextMeasurer,
+  isCellEditable,
+  requestColumns,
+  sizeRequestColumns,
+  updateEditableCellStyles,
+}

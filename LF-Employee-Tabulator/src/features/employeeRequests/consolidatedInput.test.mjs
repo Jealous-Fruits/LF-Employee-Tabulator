@@ -163,6 +163,78 @@ test('refusal status displays a short label while filters and edits use the stor
   assert.equal(selected, 'Management Refusal')
 })
 
+test('requested columns fit all loaded content, cap initial widths, and allow narrower resizing', async (t) => {
+  const server = await createServer({
+    configFile: false,
+    server: { middlewareMode: true },
+    appType: 'custom',
+  })
+  t.after(() => server.close())
+  const { requestColumns, sizeRequestColumns } = await server.ssrLoadModule(
+    '/src/features/employeeRequests/columns.ts',
+  )
+  const rows = [
+    { __lfRowId: '1', Requester: 'Lee', Request_Status: 'Management Refusal' },
+    { __lfRowId: '2', Requester: 'A very long name that needs wrapping', Rate: '1234567890' },
+  ]
+  const measure = (text) => text.length * 7
+  for (const role of ['HR', 'Manager', 'SeniorManager']) {
+    const definitions = requestColumns([], {}, role, new Map(), rows)
+    const columns = sizeRequestColumns(definitions, rows, measure)
+    const fields = ['Requester', 'Rate', 'Role', 'Farm', 'Status', 'Request_Status']
+    if (role === 'HR') fields.push('Referrer', 'Gender')
+    for (const field of fields) {
+      const column = columns.find((item) => item.field === field)
+      assert.ok(column.minWidth < column.width, `${role}: ${field}`)
+      assert.equal(column.variableHeight, true)
+      assert.equal(column.cssClass, 'content-sized-cell')
+    }
+    assert.equal(columns.find((column) => column.field === 'Requester').width, 180)
+    assert.equal(columns.find((column) => column.field === 'Rate').width, 86)
+    assert.equal(columns.find((column) => column.field === 'Request_Status').width, 121)
+    assert.equal(
+      columns.find((column) => column.field === 'FullName'),
+      definitions.find((column) => column.field === 'FullName'),
+    )
+  }
+})
+
+test('work programs split before parentheses for display and sizing without changing filters', async (t) => {
+  const server = await createServer({
+    configFile: false,
+    server: { middlewareMode: true },
+    appType: 'custom',
+  })
+  t.after(() => server.close())
+  const { requestColumns, sizeRequestColumns } = await server.ssrLoadModule(
+    '/src/features/employeeRequests/columns.ts',
+  )
+  const value = 'Temporary (ExtraLongProgramName)'
+  const rows = [{ __lfRowId: '1', Workprogram: value }]
+  const originalDocument = globalThis.document
+  globalThis.document = { createElement: () => ({ textContent: '' }) }
+  t.after(() => {
+    if (originalDocument === undefined) delete globalThis.document
+    else globalThis.document = originalDocument
+  })
+  for (const role of ['HR', 'Manager', 'SeniorManager']) {
+    const definitions = requestColumns([], {}, role, new Map(), rows)
+    const column = definitions.find((item) => item.field === 'Workprogram')
+    assert.equal(column.formatter({ getValue: () => value }).textContent, 'Temporary\n(ExtraLongProgramName)')
+    assert.equal(column.formatter({ getValue: () => 'LMIA' }).textContent, 'LMIA')
+    assert.equal(column.formatter({ getValue: () => '' }).textContent, '')
+    assert.equal(column.headerFilterFunc(value, value), true)
+    assert.equal(column.headerFilterFunc(value, 'Temporary\n(ExtraLongProgramName)'), false)
+    const measure = (text) => Math.max(...text.split('\n').map((line) => line.length * 7))
+    const sized = sizeRequestColumns(definitions, rows, measure)
+      .find((item) => item.field === 'Workprogram')
+    assert.equal(sized.width, '(ExtraLongProgramName)'.length * 7 + 16)
+    assert.ok(sized.minWidth < sized.width)
+    assert.equal(sized.variableHeight, true)
+  }
+  assert.equal(rows[0].Workprogram, value)
+})
+
 test('HR names wrap for display without changing names or manager columns', async (t) => {
   const server = await createServer({
     configFile: false,

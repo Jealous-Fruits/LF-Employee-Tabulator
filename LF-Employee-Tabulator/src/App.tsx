@@ -31,8 +31,10 @@ import {
 } from './features/employeeRequests/flight'
 import { dateForGrid, laserTimeToInput, timeForGrid } from './lib/dateTime'
 import {
+  createRequestTextMeasurer,
   isCellEditable,
   requestColumns,
+  sizeRequestColumns,
   updateEditableCellStyles,
 } from './features/employeeRequests/columns'
 import { useFlightCsv } from './features/flightEntry/useFlightCsv'
@@ -523,7 +525,12 @@ function App() {
   useEffect(() => {
     if (!ready || activeTab !== 'employee-requests' || !tableElement.current) return
 
-    const editableColumns = columns.map((column) => ({
+    const sizedColumns = sizeRequestColumns(
+      columns,
+      rows,
+      createRequestTextMeasurer(tableElement.current),
+    )
+    const editableColumns = sizedColumns.map((column) => ({
       ...column,
       headerWordWrap: true,
       editor: column.editor ?? 'input',
@@ -643,6 +650,9 @@ function App() {
         role.current,
         userName.current,
       )
+    })
+    grid.on('columnResized', () => {
+      grid.getColumn('Status')?.getCells().forEach((cell) => cell.checkHeight())
     })
     grid.on('rowAdded', () => setRowCount(grid.getDataCount()))
     grid.on('rowDeleted', () => setRowCount(grid.getDataCount()))
