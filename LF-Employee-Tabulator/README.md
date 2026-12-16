@@ -37,6 +37,8 @@ The employee-request grid uses a role-specific view over shared employee/request
 
 The Current Status, Request Status, and Work Program header filters are dropdowns. The Work Program choices are derived from the values present in the loaded employee rows. The Worksite filter is also a dropdown, with the supplied worksite choices and a Blank option.
 
+`Management Refusal` displays as `Mgmt. Refusal`; the stored status remains unchanged.
+
 In the HR grid, full names wrap after the comma to reduce the column width; filtering and saved data use the original name.
 
 The **Additional workers** tab separates read-only **Current Requests** from new requests entered in the app. Input requests use unique negative `Employee_Number` values; Managers can cancel only their own. New workers have a required Worksite, Role and Work Program; Rate is optional. First and Last Name must both be provided or both blank; when provided, Referrer and Phone Number or Email are also required. New workers receive a unique `T`-prefixed `Employee_Number` in the output set; existing pending-worker updates retain their negative identifier. Saved new-worker rows can be removed before form submission.

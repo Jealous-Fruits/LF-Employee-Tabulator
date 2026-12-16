@@ -8,6 +8,7 @@ import {
   isHrEditableRequestStatus,
   isBookedRequestStatus,
   isManagerRole,
+  requestStatusLabel,
 } from '../../process/requestStatus'
 import type { UserRole } from '../../process/requestStatus'
 import type { EmployeeRow } from '../../types'
@@ -75,6 +76,12 @@ function flightNumberEditor(
 
 const EMPTY_REQUEST_STATUS_FILTER = '__empty_request_status__'
 const EMPTY_FARM_FILTER = '__empty_farm__'
+
+function requestStatusDisplay(cell: CellComponent): HTMLElement {
+  const label = document.createElement('span')
+  label.textContent = requestStatusLabel(cell.getValue())
+  return label
+}
 
 function isCellEditable(
   role: UserRole | null,
@@ -229,7 +236,7 @@ function requestStatusEditor(
   for (const value of new Set(values)) {
     const option = document.createElement('option')
     option.value = value
-    option.textContent = value || 'Blank'
+    option.textContent = requestStatusLabel(value) || 'Blank'
     select.append(option)
   }
 
@@ -531,6 +538,8 @@ function requestColumns(
       field: 'Request_Status',
       minWidth: 110,
       widthGrow: 0.9,
+      formatter: requestStatusDisplay,
+      tooltip: (_event, cell) => requestStatusDisplay(cell),
       editor: (cell, onRendered, success, cancel) =>
         requestStatusEditor(cell, onRendered, success, cancel, role),
       headerFilter: headerSelectFilter([
@@ -540,7 +549,7 @@ function requestColumns(
         { label: 'Approved', value: 'Approved' },
         { label: 'HR Refusal', value: 'HR Refusal' },
         { label: 'Employee Refusal', value: 'Employee Refusal' },
-        { label: 'Management Refusal', value: 'Management Refusal' },
+        { label: requestStatusLabel('Management Refusal'), value: 'Management Refusal' },
         { label: 'Do Not Hire', value: 'Do Not Hire' },
         { label: 'Cancel', value: 'Cancel' },
         { label: 'Arrived', value: 'Arrived' },

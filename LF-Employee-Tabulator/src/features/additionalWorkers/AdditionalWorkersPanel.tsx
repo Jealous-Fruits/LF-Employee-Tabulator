@@ -5,6 +5,7 @@ import {
   NEW_WORKER_PROGRAM_OPTIONS,
 } from './model'
 import { WORKER_ROLE_OPTIONS } from '../../config/workerRoles'
+import { requestStatusLabel } from '../../process/requestStatus'
 
 type Props = {
   workerWorksite: string
@@ -61,7 +62,7 @@ export function AdditionalWorkersPanel(props: Props) {
                             <td>{request.Rate}</td>
                             <td>{request.FirstName}</td>
                             <td>{request.LastName}</td>
-                            <td>{request.Status}</td>
+                            <td>{requestStatusLabel(request.Status)}</td>
                             <td>{request.Referrer}</td>
                             <td>{request.PhoneNumber}</td>
                             <td>{request.Email}</td>

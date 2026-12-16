@@ -6,6 +6,11 @@ export const TRANSFER_REQUEST_STATUSES = [
   'Transfer - Not Returning',
 ] as const
 
+export function requestStatusLabel(status: unknown): string {
+  const value = String(status ?? '')
+  return value.trim() === 'Management Refusal' ? 'Mgmt. Refusal' : value
+}
+
 export function isManagerRole(role: unknown): boolean {
   return role === 'Manager' || role === 'SeniorManager'
 }

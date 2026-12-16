@@ -113,6 +113,56 @@ test('refused employee requests can be claimed and edited only when requested', 
   }
 })
 
+test('refusal status displays a short label while filters and edits use the stored value', async (t) => {
+  const server = await createServer({
+    configFile: false,
+    server: { middlewareMode: true },
+    appType: 'custom',
+  })
+  t.after(() => server.close())
+  const { requestColumns } = await server.ssrLoadModule(
+    '/src/features/employeeRequests/columns.ts',
+  )
+  const column = requestColumns([], {}, 'SeniorManager', new Map(), [])
+    .find((definition) => definition.field === 'Request_Status')
+  const originalDocument = globalThis.document
+  globalThis.document = {
+    createElement: () => ({
+      textContent: '',
+      value: '',
+      style: {},
+      children: [],
+      events: {},
+      append(child) { this.children.push(child) },
+      addEventListener(event, callback) { this.events[event] = callback },
+    }),
+  }
+  t.after(() => {
+    if (originalDocument === undefined) delete globalThis.document
+    else globalThis.document = originalDocument
+  })
+  const refusalCell = { getValue: () => 'Management Refusal' }
+  assert.equal(column.formatter(refusalCell).textContent, 'Mgmt. Refusal')
+  assert.equal(column.tooltip({}, refusalCell).textContent, 'Mgmt. Refusal')
+  assert.equal(column.formatter({ getValue: () => '<not markup>' }).textContent, '<not markup>')
+  const filter = column.headerFilter({ getValue: () => '' }, () => {}, () => {})
+  const refusalOption = filter.children.find((option) => option.value === 'Management Refusal')
+  assert.equal(refusalOption.textContent, 'Mgmt. Refusal')
+  assert.equal(column.headerFilterFunc(refusalOption.value, 'Management Refusal'), true)
+  assert.equal(column.headerFilterFunc(refusalOption.value, 'Approved'), false)
+
+  let selected
+  const editor = column.editor({
+    getValue: () => 'Approved',
+    getRow: () => ({ getData: () => ({ Employee_Number: '100', Request_Status: 'Approved' }) }),
+  }, () => {}, (value) => { selected = value }, () => {})
+  const editorOption = editor.children.find((option) => option.value === 'Management Refusal')
+  assert.equal(editorOption.textContent, 'Mgmt. Refusal')
+  editor.value = editorOption.value
+  editor.events.change()
+  assert.equal(selected, 'Management Refusal')
+})
+
 test('HR names wrap for display without changing names or manager columns', async (t) => {
   const server = await createServer({
     configFile: false,
