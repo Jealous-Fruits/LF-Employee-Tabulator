@@ -121,7 +121,9 @@ function sizeRequestColumns(
   return columns.map((column) => {
     const field = column.field
     if (!field || !CONTENT_SIZED_FIELDS.has(field)) return column
-    let width = Math.max(CONTENT_COLUMN_DEFAULT_MIN_WIDTH, measure(String(column.title ?? ''), true) + 32)
+    const title = String(column.title ?? '')
+    const measuredTitle = field === 'Workprogram' ? title.replace(' ', '\n') : title
+    let width = Math.max(CONTENT_COLUMN_DEFAULT_MIN_WIDTH, measure(measuredTitle, true) + 32)
     const padding = field === 'Farm' || field === 'Request_Status' ? 30 : 16
     for (const row of rows) {
       if (width >= CONTENT_COLUMN_DEFAULT_MAX_WIDTH) break

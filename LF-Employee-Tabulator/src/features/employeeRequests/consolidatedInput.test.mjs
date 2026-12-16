@@ -231,6 +231,11 @@ test('work programs split before parentheses for display and sizing without chan
     assert.equal(sized.width, '(ExtraLongProgramName)'.length * 7 + 16)
     assert.ok(sized.minWidth < sized.width)
     assert.equal(sized.variableHeight, true)
+    const typical = sizeRequestColumns(definitions, [
+      { __lfRowId: '2', Workprogram: 'Temporary (SAWP-MEX)' },
+    ], measure).find((item) => item.field === 'Workprogram')
+    assert.equal(typical.width, '(SAWP-MEX)'.length * 7 + 16)
+    assert.ok(typical.width < 125)
   }
   assert.equal(rows[0].Workprogram, value)
 })
