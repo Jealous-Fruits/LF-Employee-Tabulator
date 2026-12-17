@@ -35,6 +35,14 @@ const TAB_DEFINITIONS: readonly TabDefinition[] = [
     saveComponent: 'transfers',
   },
   {
+    id: 'join',
+    label: 'Join',
+    panelId: 'join-panel',
+    description: 'Link an existing employee with an anonymous record.',
+    roles: ['HR'],
+    saveComponent: 'join',
+  },
+  {
     id: 'flight-entry',
     label: 'Flight Entry',
     panelId: 'flight-entry-panel',

@@ -123,6 +123,7 @@ function createBridge(failingFieldId, userRole = "", options = {}) {
       getFieldValues({ fieldId }) {
         if (fieldId === 110) return userRole;
         if (fieldId === 171) return "Test User";
+        if (fieldId === 150) return options.actionedSections ?? [];
         if (fieldId === 190) return records(inputRows, inputColumns);
         if (fieldId === 211) return records(outputRows, outputColumns);
         if (fieldId === 234) return records(transferInputRows, transferInputColumns);
@@ -1161,6 +1162,7 @@ test("HR initialization loads transfer groups joined to employee transfer IDs", 
 
 test("transfer saves write group output rows and employee TransferGroupID links", async () => {
   const bridge = createBridge(undefined, "HR", {
+    actionedSections: ["Flight"],
     inputRows: [{
       Employee_Number: "100",
       Request_Status: "Arrived",
@@ -1194,8 +1196,13 @@ test("transfer saves write group output rows and employee TransferGroupID links"
   });
   const operation = bridge.context.getSaveOperation("transfer-save", changes);
   const result = await bridge.context.writeSaveComponents(changes, operation);
+  await bridge.context.updateActionedSectionsAfterSave("HR", changes, result.components);
 
   assert.equal(result.components.transfers, 2);
+  assert.deepEqual(bridge.writes.find(({ fieldId }) => fieldId === 150).value, {
+    value: ["Flight", "Transfer"],
+    otherChoiceValue: ["Rehire", "ManagerHireRequest", "Approval", "Join"],
+  });
   assert.deepEqual(bridge.addedSets, [
     { fieldId: 241, count: 1 },
     { fieldId: 211, count: 1 },
@@ -1269,10 +1276,61 @@ test("removed input transfer groups are persisted as explicit Deleted tombstones
     changes: rawChanges,
   });
   const operation = bridge.context.getSaveOperation("transfer-delete", changes);
-  await bridge.context.writeSaveComponents(changes, operation);
+  const result = await bridge.context.writeSaveComponents(changes, operation);
+  await bridge.context.updateActionedSectionsAfterSave("HR", changes, result.components);
 
   assert.equal(bridge.transferOutputRows[1].TransferGroupID, "old-group");
   assert.equal(bridge.transferOutputRows[1].TransferType, "Deleted");
+  assert.deepEqual(bridge.writes.find(({ fieldId }) => fieldId === 150).value.value, ["Transfer"]);
+})
+
+test("assignment-only transfer changes mark Transfer and later saves preserve it", async () => {
+  const group = {
+    TransferGroupID: "spring-1",
+    TransferType: "Spring",
+    Business: "North Farm",
+    Slots: 1,
+    StartDate: "2027-03-01",
+    EndDate: "2027-04-01",
+  };
+  const bridge = createBridge(undefined, "HR", {
+    inputRows: [{ Employee_Number: "100", Request_Status: "Arrived", TransferGroupID: "spring-1" }],
+    transferInputRows: [group],
+  });
+  const { changes } = bridge.context.normalizeSaveComponents({
+    schemaVersion: 3,
+    changes: {
+      transfers: {
+        requests: [],
+        groups: [group],
+        assignments: [{ Employee_Number: "100", TransferGroupID: "" }],
+      },
+    },
+  });
+  const operation = bridge.context.getSaveOperation("assignment-only", changes);
+  const result = await bridge.context.writeSaveComponents(changes, operation);
+
+  assert.equal(result.components.transfers, 1);
+  await bridge.context.updateActionedSectionsAfterSave("HR", changes, result.components);
+  assert.deepEqual(bridge.writes.at(-1).value.value, ["Transfer"]);
+
+  const subsequentSave = createBridge(undefined, "HR", { actionedSections: ["Transfer"] });
+  await subsequentSave.context.updateActionedSectionsAfterSave("HR", {
+    employeeRequests: { requests: [{ Employee_Number: "100" }] },
+  }, { employeeRequests: 1 });
+  assert.deepEqual(subsequentSave.writes.at(-1).value.value, ["Flight", "Transfer"]);
+
+  const writeCount = subsequentSave.writes.length;
+  await subsequentSave.context.updateActionedSectionsAfterSave("HR", {}, { transfers: 0 });
+  assert.equal(subsequentSave.writes.length, writeCount);
+})
+
+test("a rejected Transfer actioned update fails the save step", async () => {
+  const bridge = createBridge(undefined, "HR", { failedResponseFieldId: 150 });
+  await assert.rejects(
+    bridge.context.updateActionedSectionsAfterSave("HR", {}, { transfers: 1 }),
+    /setFieldValues\(Sections_Actioned\) failed: Rejected by test/,
+  );
 })
 
 test("transfer save validation accounts for unchanged employee links", () => {

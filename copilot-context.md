@@ -107,7 +107,7 @@ Laserfiche form (LFForm) ── form.js ──postMessage──▶ iframe: GitHu
 | Transfer groups input / output | tables `234` / `241`; matching `TransferGroupID`, `TransferType`, `Business`, `Slots`, `StartDate`, `EndDate` columns; StartDate and EndDate are Date |
 | Worksites (input) | table `111`; final child field discovered for readiness |
 | Role / User Name | `110` / `171` |
-| Sections_Actioned checkbox | `150`. Options: Rehire, ManagerHireRequest, Flight, Approval |
+| Sections_Actioned checkbox | `150`. Options: Rehire, ManagerHireRequest, Flight, Approval, Transfer, Join |
 | Save summary (CustomHTML) | `122` (overwritten via `changeFieldSettings`) |
 | Submit latch | variable `Submit_Status` ("True"/"False") |
 
@@ -135,6 +135,8 @@ After the initial valid init package, SeniorManagers land on the Approvals tab b
 | flight-entry | HR | — | Local CSV preview; nothing is uploaded or saved |
 
 The bridge keeps its own allow-list (`TAB_DEFINITIONS` in form.js, keyed by save component with `saveEnabled` and roles). It rejects save components the role may not use. Transfer group input table `234` is HR-only; the bridge validates and writes group rows to output table `241`, and updates linked employee `TransferGroupID` values in output set `211`.
+
+**Join (HR):** The `join` tab pairs a real employee (non-negative `Employee_Number`) with an anonymous one (negative). The app sends only `{Employee_Number, Anonymous_Employee_Number}` in save component `join`; the bridge builds the merge from sets `190`/`211`. The real record's 211 row gets `Request_Status: "Join"` plus every non-blank field from the anonymous record (everything except employee number and name); the anonymous row gets `Request_Status: "Join"` only and is deleted downstream. Saving marks `Join` in Sections_Actioned (the `Join` option must exist on field 150 in the form designer).
 
 **Transfers (HR):** Groups load from input table `234`, with output table `241` overriding by `TransferGroupID`; output rows whose `TransferType` is `Deleted` remove the matching input group. The app writes group metadata to `241` and employee assignments to `TransferGroupID` in output set `211`. Spring groups are returning and require start/end dates; Season End groups are non-returning and require only a start date. Each group has 1-100 slots. Assignments are unique by employee number across groups and can be cleared or removed with their group. Candidates are deduplicated current rows with Request `Arrived`, a nonnegative employee number, and an eligible SAWP Work Program. This tab does not write Request status or enforce transfer approvals/completion.
 
@@ -255,7 +257,7 @@ The bridge keeps its own allow-list (`TAB_DEFINITIONS` in form.js, keyed by save
    - Manager/SeniorManager: existing-employee rows mark `Rehire`; negative or additional-worker rows mark `ManagerHireRequest`.
    - SeniorManager approval saves mark `Approval`.
    - HR: any employee or worker save marks `Flight`.
-   - Transfer saves do not change Request status or set a Sections_Actioned option.
+   - HR transfer group or assignment changes mark `Transfer`; they do not change Request status.
    - `RollCall` reflects whether table 148 is non-empty.
    - Removing a worker recalculates these flags from the output set.
 7. **App acknowledgement handling:**

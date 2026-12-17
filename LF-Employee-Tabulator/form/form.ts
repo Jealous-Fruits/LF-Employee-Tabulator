@@ -75,7 +75,28 @@ const SECTION_ACTIONED_OPTIONS = [
   "ManagerHireRequest",
   "Flight",
   "Approval",
+  "Transfer",
+  "Join",
 ];
+const JOIN_REQUEST_STATUS = "Join";
+const JOIN_MERGE_FIELDS: Record<string, string> = {
+  requester: "Requester",
+  referrer: "Referrer",
+  requestedworkprogram: "Requested_WorkProgram",
+  farm: "Farm",
+  role: "Role",
+  rate: "Rate",
+  requestedarrival: "Requested_Arrival",
+  phonenumber: "Phone_Number",
+  email: "Email",
+  flightnumber: "Flight_Number",
+  flightcarrier: "Flight_Carrier",
+  flightorigin: "Flight_Origin",
+  flightdestination: "Flight_Destination",
+  flightdate: "Flight_DateTime",
+  transfergroupid: "TransferGroupID",
+  gender: "Gender",
+};
 const DATA_COMPONENTS = Object.freeze({
   employeeTable: {
     table: FIELD_IDS.employeeTable.table,
@@ -112,6 +133,7 @@ const TAB_DEFINITIONS = Object.freeze({
   },
   approvals: { roles: ["SeniorManager"], saveEnabled: true },
   transfers: { roles: ["HR"], saveEnabled: true },
+  join: { roles: ["HR"], saveEnabled: true },
   flightEntry: { roles: ["HR"], saveEnabled: false },
 });
 
@@ -920,10 +942,11 @@ async function updateSectionsActioned(updates: Record<string, boolean>) {
       choices: { value: string[]; otherChoiceValue: string[] },
     ): ReturnType<typeof LFForm.setFieldValues>;
   };
-  await sectionForm.setFieldValues(
+  const response = await sectionForm.setFieldValues(
     { fieldId: FIELD_IDS.sectionsActioned },
     { value, otherChoiceValue },
   );
+  assertLfFormSuccess(response, "setFieldValues(Sections_Actioned)");
   console.info("[LF bridge] updated actioned sections", {
     checked: value,
     unchecked: otherChoiceValue,
@@ -1295,6 +1318,26 @@ function normalizeSaveRequest(
   if (Object.hasOwn(request, "Rate")) {
     validateOptionalRate(request.Rate, `${component} request ${index + 1} Rate`);
   }
+  if (component === "join") {
+    const employeeNumber = String(request.Employee_Number ?? "").trim();
+    const anonymousNumber = String(
+      request.Anonymous_Employee_Number ?? "",
+    ).trim();
+    if (!/^\d+$/.test(employeeNumber)) {
+      throw new Error(
+        `Join ${index + 1} requires a non-negative integer Employee_Number.`,
+      );
+    }
+    if (!/^-\d+$/.test(anonymousNumber) || Number(anonymousNumber) >= 0) {
+      throw new Error(
+        `Join ${index + 1} requires a negative integer Anonymous_Employee_Number.`,
+      );
+    }
+    return {
+      Employee_Number: employeeNumber,
+      Anonymous_Employee_Number: anonymousNumber,
+    };
+  }
   if (component === "approvals") {
     const employeeNumber = String(request.Employee_Number ?? "").trim();
     const status = String(request.Status ?? "").trim();
@@ -1604,11 +1647,18 @@ function buildSaveSummary(requests: BridgeRow[]) {
   const employeeSummaries = [];
   const specificNewHireSummaries = [];
   const approvalSummaries = [];
+  const joinSummaries = [];
   const anonymousNewHiresByWorksite = new Map<string, number>();
 
   for (const rawRequest of requests) {
     const request = rawRequest ?? {};
     const employeeNumber = String(request.Employee_Number ?? "").trim();
+    if (request.__join === true) {
+      joinSummaries.push(
+        `<li>Anonymous #${escapeHtml(request.Anonymous_Employee_Number)} joined into <strong>Employee #${escapeHtml(employeeNumber)}</strong></li>`,
+      );
+      continue;
+    }
     if (request.__approval === true) {
       approvalSummaries.push(
         `<li><strong>Employee #${escapeHtml(employeeNumber || "unknown")}</strong> — ${escapeHtml(request.Status)}</li>`,
@@ -1702,13 +1752,16 @@ function buildSaveSummary(requests: BridgeRow[]) {
   const approvalSection = approvalSummaries.length
     ? `<h4>Approvals</h4><ul>${approvalSummaries.join("")}</ul>`
     : "";
+  const joinSection = joinSummaries.length
+    ? `<h4>Record joins</h4><ul>${joinSummaries.join("")}</ul>`
+    : "";
   const specificNewHireSection = specificNewHireSummaries.length
     ? `<h4>Specific New Worker Requests</h4><ul>${specificNewHireSummaries.join("")}</ul>`
     : "";
   const anonymousNewHireSection = anonymousNewHireSummaries.length
     ? `<h4>Unspecified New Worker Requests</h4><ul>${anonymousNewHireSummaries.join("")}</ul>`
     : "";
-  return `<h3>Review pending changes</h3><p>${employeeSummaries.length} employee request(s), ${newHireCount} new hire(s), and ${approvalSummaries.length} approval decision(s) are pending submission. Verify these details before submitting the form.</p>${employeeSection}${approvalSection}${specificNewHireSection}${anonymousNewHireSection}`;
+  return `<h3>Review pending changes</h3><p>${employeeSummaries.length} employee request(s), ${newHireCount} new hire(s), and ${approvalSummaries.length} approval decision(s) are pending submission. Verify these details before submitting the form.</p>${employeeSection}${approvalSection}${joinSection}${specificNewHireSection}${anonymousNewHireSection}`;
 }
 
 async function writeSaveSummary(content: string) {
@@ -2599,6 +2652,70 @@ async function writeApprovalDecisionsToOutputTable(requests: BridgeRow[]) {
   return upsertOutputSets(decisions);
 }
 
+async function writeJoinsToOutputTable(requests: BridgeRow[]) {
+  const employeeNumbers = requests.flatMap((request) => [
+    String(request.Employee_Number),
+    String(request.Anonymous_Employee_Number),
+  ]);
+  if (new Set(employeeNumbers).size !== employeeNumbers.length) {
+    throw new Error("A record can appear in only one join per save.");
+  }
+
+  const { inputTable, outputTable, inputColumnsByKey, columnsByKey } =
+    readOutputSetTables(true);
+  const sourceRowFor = (employeeNumber: string) => {
+    const outputRow = outputTable.rows.find(
+      (row) =>
+        tableFieldText(row[columnsByKey.get("employeenumber")!.field]) ===
+        employeeNumber,
+    );
+    if (outputRow) return { row: outputRow, columns: columnsByKey };
+    const inputRow = inputTable.rows.find(
+      (row) =>
+        tableFieldText(row[inputColumnsByKey.get("employeenumber")!.field]) ===
+        employeeNumber,
+    );
+    return inputRow ? { row: inputRow, columns: inputColumnsByKey } : null;
+  };
+
+  const upserts: BridgeRow[] = [];
+  for (const request of requests) {
+    const employeeNumber = String(request.Employee_Number);
+    const anonymousNumber = String(request.Anonymous_Employee_Number);
+    const anonymous = sourceRowFor(anonymousNumber);
+    if (!anonymous) {
+      throw new Error(
+        `Anonymous record ${anonymousNumber} was not found in the employee management set.`,
+      );
+    }
+    const anonymousStatus = tableFieldText(
+      anonymous.row[anonymous.columns.get("requeststatus")!.field],
+    );
+    if (anonymousStatus === JOIN_REQUEST_STATUS) {
+      throw new Error(`Anonymous record ${anonymousNumber} is already joined.`);
+    }
+
+    const merged: BridgeRow = {
+      Employee_Number: employeeNumber,
+      Request_Status: JOIN_REQUEST_STATUS,
+    };
+    for (const [key, requestField] of Object.entries(JOIN_MERGE_FIELDS)) {
+      const value = anonymous.row[anonymous.columns.get(key)!.field];
+      if (isBlankTableValue(value) || isBlankDateTimePlaceholder(value)) continue;
+      merged[requestField] =
+        key === "requestedarrival" || key === "flightdate"
+          ? value
+          : tableFieldText(value);
+    }
+    upserts.push(merged, {
+      Employee_Number: anonymousNumber,
+      Request_Status: JOIN_REQUEST_STATUS,
+    });
+  }
+  await upsertOutputSets(upserts);
+  return requests.length;
+}
+
 async function writeSaveComponents(changes: SaveChanges, operation: SaveOperation) {
   const componentResults: Record<string, number> = {};
   const discardedComponents: string[] = [];
@@ -2606,6 +2723,17 @@ async function writeSaveComponents(changes: SaveChanges, operation: SaveOperatio
     if (operation.completedComponents.has(component)) {
       componentResults[component] =
         operation.completedComponents.get(component)!;
+      continue;
+    }
+
+    if (component === "join") {
+      const rowsSaved = await writeJoinsToOutputTable(data.requests);
+      operation.completedComponents.set(component, rowsSaved);
+      componentResults[component] = rowsSaved;
+      pendingReviewRequests = pendingReviewRequests.concat(
+        data.requests.map((request) => ({ ...request, __join: true })),
+      );
+      console.info("[LF bridge] record joins saved to the form", { rowsSaved });
       continue;
     }
 
@@ -2828,6 +2956,7 @@ async function updateActionedSectionsAfterSave(
   const hasSavedAdditionalWorkerRequests =
     (componentResults.additionalWorkers ?? 0) > 0;
   const hasSavedApprovalDecisions = (componentResults.approvals ?? 0) > 0;
+  const hasSavedTransfers = (componentResults.transfers ?? 0) > 0;
 
   if (
     (role === "Manager" || role === "SeniorManager") &&
@@ -2837,6 +2966,12 @@ async function updateActionedSectionsAfterSave(
   }
   if (role === "SeniorManager" && hasSavedApprovalDecisions) {
     updates.Approval = true;
+  }
+  if (role === "HR" && hasSavedTransfers) {
+    updates.Transfer = true;
+  }
+  if (role === "HR" && (componentResults.join ?? 0) > 0) {
+    updates.Join = true;
   }
   if (role === "Manager" || role === "SeniorManager") {
     if (hasSavedPendingWorkerRows || hasSavedAdditionalWorkerRequests) {

@@ -48,6 +48,9 @@ import { ApprovalsPanel } from './features/approvals/ApprovalsPanel'
 import { AdditionalWorkersPanel } from './features/additionalWorkers/AdditionalWorkersPanel'
 import { FlightEntryPanel } from './features/flightEntry/FlightEntryPanel'
 import { TransfersPanel } from './features/transfers/TransfersPanel'
+import { JoinPanel } from './features/join/JoinPanel'
+import { buildJoinRequests, unsavedJoinCount } from './features/join/model'
+import type { JoinPair } from './features/join/model'
 import {
   buildTransferAssignmentChanges,
   buildTransferGroups,
@@ -114,6 +117,7 @@ function App() {
   const [currentWorkerRequests, setCurrentWorkerRequests] = useState<CurrentWorkerRequest[]>([])
   const [transferGroups, setTransferGroups] = useState<TransferGroup[]>([])
   const [transferBaselineSnapshot, setTransferBaselineSnapshot] = useState('')
+  const [joinPairs, setJoinPairs] = useState<JoinPair[]>([])
   const [approvalDecisions, setApprovalDecisions] = useState<
     Record<string, ApprovalDecision | ''>
   >({})
@@ -309,6 +313,14 @@ function App() {
           )
         }
         setApprovalChangeCount(0)
+        if (operation.joinAnonymousNumbers) {
+          const savedJoins = new Set(operation.joinAnonymousNumbers)
+          setJoinPairs((current) =>
+            current.map((pair) =>
+              savedJoins.has(pair.anonymousNumber) ? { ...pair, saved: true } : pair,
+            ),
+          )
+        }
         const savedWorkerIds = new Set(operation.workerRowIds)
         setTemporaryWorkers((current) =>
           current.map((worker) =>
@@ -890,6 +902,8 @@ function App() {
         assignments: transferAssignmentChanges,
       }
     }
+    const joinRequests = role.current === 'HR' ? buildJoinRequests(joinPairs) : []
+    if (joinRequests.length) changes.join = { requests: joinRequests }
     const requests = Object.values(changes).flatMap((component) => component.requests)
     if (requests.length === 0 && !changes.transfers) return
 
@@ -924,6 +938,9 @@ function App() {
       approvalRateSnapshots: Object.fromEntries(
         changedApprovalDecisions.map(({ rowId, Rate }) => [rowId, Rate]),
       ),
+      ...(joinRequests.length
+        ? { joinAnonymousNumbers: joinRequests.map((request) => request.Anonymous_Employee_Number) }
+        : {}),
       ...(changes.transfers
         ? {
           transferGroups: transferGroups.map((group) => ({
@@ -1044,8 +1061,9 @@ function App() {
       transferGroupSnapshot(transferGroups) !== transferBaselineSnapshot
     ? 1
     : 0
+  const joinChangeCount = ready && userRole === 'HR' ? unsavedJoinCount(joinPairs) : 0
   const pendingChangeCount = changeCount + unsavedWorkerCount +
-    approvalChangeCount + transferChangeCount
+    approvalChangeCount + transferChangeCount + joinChangeCount
   const shouldWarnBeforeUnload = ready &&
     (pendingChangeCount > 0 || saving || hasUnsubmittedFormChanges)
 
@@ -1085,12 +1103,16 @@ function App() {
     ? 'Approvals'
     : activeTab === 'transfers'
       ? 'Transfers'
-      : 'Employee Hiring and Flight Requests'
+      : activeTab === 'join'
+        ? 'Join Records'
+        : 'Employee Hiring and Flight Requests'
   const pageDescription = activeTab === 'approvals'
     ? 'Review requests awaiting approval.'
     : activeTab === 'transfers'
       ? 'Prepare worker transfer groups and assignments.'
-      : 'Track employee hiring and return requests, worksites, and flight details.'
+      : activeTab === 'join'
+        ? 'Link existing employees with anonymous records.'
+        : 'Track employee hiring and return requests, worksites, and flight details.'
   const recordSummary = (() => {
     switch (activeTab) {
       case 'employee-requests':
@@ -1101,6 +1123,8 @@ function App() {
         return { count: approvalRequests.length, label: 'pending requests' }
       case 'transfers':
         return { count: transferGroups.length, label: 'transfer groups' }
+      case 'join':
+        return { count: joinPairs.length, label: 'joins' }
       case 'flight-entry':
         return { count: flightCsvRows.length, label: 'flight rows' }
     }
@@ -1229,13 +1253,24 @@ function App() {
             ready={ready}
             onGroupsChange={setTransferGroups}
           />
+        ) : activeTab === 'join' ? (
+          <JoinPanel
+            rows={rows}
+            pairs={joinPairs}
+            ready={ready}
+            saving={saving}
+            onPairsChange={(pairs) => {
+              setJoinPairs(pairs)
+              setSaveNotice('')
+            }}
+          />
         ) : null}
       </section>
 
       {/* Save all pending edits and show their current save/submission status. */}
       <div className="save-bar">
         <span>{saveNotice || (pendingChangeCount
-          ? `${changeCount} employee change${changeCount === 1 ? '' : 's'}, ${approvalChangeCount} approval change${approvalChangeCount === 1 ? '' : 's'}, ${transferChangeCount} transfer group change${transferChangeCount === 1 ? '' : 's'}, and ${unsavedWorkerCount} new worker request${unsavedWorkerCount === 1 ? '' : 's'} ready to send`
+          ? `${changeCount} employee change${changeCount === 1 ? '' : 's'}, ${approvalChangeCount} approval change${approvalChangeCount === 1 ? '' : 's'}, ${transferChangeCount} transfer group change${transferChangeCount === 1 ? '' : 's'}, ${joinChangeCount} join${joinChangeCount === 1 ? '' : 's'}, and ${unsavedWorkerCount} new worker request${unsavedWorkerCount === 1 ? '' : 's'} ready to send`
           : 'No changes to send yet')}</span>
         <button className="button button-save" type="button" onClick={saveChanges} disabled={!ready || pendingChangeCount === 0 || saving}>
           {saving ? 'Saving changes...' : 'Save for Review'} <span aria-hidden="true">↗</span>

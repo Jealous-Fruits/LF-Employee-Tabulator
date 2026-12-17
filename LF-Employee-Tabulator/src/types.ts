@@ -58,6 +58,7 @@ export type SaveComponentKey =
   | 'additionalWorkers'
   | 'approvals'
   | 'transfers'
+  | 'join'
 
 export type SaveComponent = { requests: Record<string, unknown>[] }
 export type TransferSaveComponent = {
@@ -92,6 +93,7 @@ export type PageTab =
   | 'additional-workers'
   | 'approvals'
   | 'transfers'
+  | 'join'
   | 'flight-entry'
 
 export type TabDefinition = {
@@ -112,6 +114,7 @@ export type PendingOperation =
     approvalDecisionSnapshots: Record<string, ApprovalDecision>
     approvalRateSnapshots: Record<string, string>
     transferGroups?: import('./features/transfers/model').TransferGroup[]
+    joinAnonymousNumbers?: string[]
   }
   | { kind: 'remove-worker'; workerRowId: string }
 

@@ -123,7 +123,7 @@ Flight Type is display-only and requires a flight number. It shows Arrival for R
 
 Clearing a previously written Number or DateTime value is checked against the output set after writing; a rejected or ignored clear fails the save rather than silently retaining the old value. The form's handling of these clears and Set operations must be verified in the Laserfiche sandbox.
 
-The bridge updates the non-user-facing Sections Actioned checkbox (`150`) after successful writes. For Managers, existing employee requests mark `Rehire`, while new-employee requests mark `ManagerHireRequest`; HR employee and new-employee requests mark `Flight`.
+The bridge updates the non-user-facing Sections Actioned checkbox (`150`) after successful writes. For Managers, existing employee requests mark `Rehire`, while new-employee requests mark `ManagerHireRequest`; HR employee and new-employee requests mark `Flight`, and transfer group or assignment changes mark `Transfer`.
 
 **Employee management sets:** Both input `190` and output `211` expose the same labels and field types. They include Employee_Number, Request_Status, Requester, Referrer, Requested_WorkProgram, Farm, Role, Rate, Requested_Arrival, First_Name, Last_Name, Phone_Number, Email, Flight_Number, Flight_Carrier, Flight_Origin, Flight_Destination, Flight_Date, TransferGroupID, and Gender. `Rate` is Number; `Requested_Arrival` and `Flight_Date` are DateTime; the remaining fields are text. The application must use the employee's actual Work Program from table `124`, not Requested_WorkProgram, for existing-employee eligibility.
 
