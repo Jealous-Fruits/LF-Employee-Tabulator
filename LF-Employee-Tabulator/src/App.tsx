@@ -48,7 +48,13 @@ import { ApprovalsPanel } from './features/approvals/ApprovalsPanel'
 import { AdditionalWorkersPanel } from './features/additionalWorkers/AdditionalWorkersPanel'
 import { FlightEntryPanel } from './features/flightEntry/FlightEntryPanel'
 import { TransfersPanel } from './features/transfers/TransfersPanel'
-import { getArrivedTransferWorkers } from './features/transfers/model'
+import {
+  buildTransferAssignmentChanges,
+  buildTransferGroups,
+  getArrivedTransferWorkers,
+  transferAssignmentsForGroups,
+  transferGroupSnapshot,
+} from './features/transfers/model'
 import type { TransferGroup } from './features/transfers/model'
 import type {
   ApprovalDecision,
@@ -96,6 +102,7 @@ function App() {
   const originalFlightRows = useRef(new Map<string, string>())
   const originalApprovalDecisions = useRef(new Map<string, ApprovalDecision | ''>())
   const originalApprovalRates = useRef(new Map<string, string>())
+  const originalTransferAssignments = useRef(new Map<string, string>())
   const updatedRows = useRef(new Map<string, EmployeeRow>())
   const [columns, setColumns] = useState<ColumnDefinition[]>([])
   const [rows, setRows] = useState<EmployeeRow[]>([])
@@ -106,6 +113,7 @@ function App() {
   const [temporaryWorkers, setTemporaryWorkers] = useState<TemporaryWorkerRow[]>([])
   const [currentWorkerRequests, setCurrentWorkerRequests] = useState<CurrentWorkerRequest[]>([])
   const [transferGroups, setTransferGroups] = useState<TransferGroup[]>([])
+  const [transferBaselineSnapshot, setTransferBaselineSnapshot] = useState('')
   const [approvalDecisions, setApprovalDecisions] = useState<
     Record<string, ApprovalDecision | ''>
   >({})
@@ -294,6 +302,12 @@ function App() {
         for (const [rowId, rate] of Object.entries(operation.approvalRateSnapshots)) {
           originalApprovalRates.current.set(rowId, rate)
         }
+        if (operation.transferGroups) {
+          setTransferBaselineSnapshot(transferGroupSnapshot(operation.transferGroups))
+          originalTransferAssignments.current = transferAssignmentsForGroups(
+            operation.transferGroups,
+          )
+        }
         setApprovalChangeCount(0)
         const savedWorkerIds = new Set(operation.workerRowIds)
         setTemporaryWorkers((current) =>
@@ -437,6 +451,21 @@ function App() {
         setMessage('Employee data must include Role "HR", "Manager", or "SeniorManager".')
         return
       }
+      let initialTransferGroups: TransferGroup[] = []
+      try {
+        if (receivedRole === 'HR') {
+          initialTransferGroups = buildTransferGroups(
+            initData.transferGroups,
+            initData.transferAssignments,
+          )
+        }
+      } catch (error) {
+        console.error('[Employee Tabulator] could not normalize transfer groups', error)
+        setReady(false)
+        setLoadError(true)
+        setMessage(`Transfer groups could not be loaded: ${String(error)}`)
+        return
+      }
       const worksiteValues = initData.worksites
       const flightRows = initData.flights
       if (!Array.isArray(employeeRows) || !Array.isArray(worksiteValues) ||
@@ -455,6 +484,16 @@ function App() {
       role.current = receivedRole
       userName.current = String(initData.userName ?? '').trim()
       setCurrentWorkerRequests(receivedCurrentWorkerRequests)
+      setTransferGroups(initialTransferGroups)
+      setTransferBaselineSnapshot(transferGroupSnapshot(initialTransferGroups))
+      originalTransferAssignments.current = new Map(
+        initData.transferAssignments
+          .map(({ Employee_Number, TransferGroupID }) => [
+            Employee_Number,
+            TransferGroupID,
+          ] as const)
+          .filter(([, groupId]) => Boolean(groupId)),
+      )
       setUserRole(receivedRole)
       setActiveTab((currentTab) => {
         if (!hasInitialized.current && receivedRole === 'SeniorManager') {
@@ -830,8 +869,29 @@ function App() {
         ...(rateChanged ? { Rate: Rate.trim() } : {}),
       })),
     )
+    const transferAssignmentChanges = buildTransferAssignmentChanges(
+      originalTransferAssignments.current,
+      transferGroups,
+    )
+    if (
+      role.current === 'HR' &&
+      transferGroupSnapshot(transferGroups) !== transferBaselineSnapshot
+    ) {
+      changes.transfers = {
+        requests: [],
+        groups: transferGroups.map((group) => ({
+          TransferGroupID: group.id,
+          TransferType: group.transferType,
+          Business: group.businessName,
+          Slots: group.count,
+          StartDate: group.startDate,
+          EndDate: group.endDate,
+        })),
+        assignments: transferAssignmentChanges,
+      }
+    }
     const requests = Object.values(changes).flatMap((component) => component.requests)
-    if (requests.length === 0) return
+    if (requests.length === 0 && !changes.transfers) return
 
     const fingerprint = JSON.stringify(changes)
     const operationId = retrySave.current?.fingerprint === fingerprint
@@ -864,6 +924,14 @@ function App() {
       approvalRateSnapshots: Object.fromEntries(
         changedApprovalDecisions.map(({ rowId, Rate }) => [rowId, Rate]),
       ),
+      ...(changes.transfers
+        ? {
+          transferGroups: transferGroups.map((group) => ({
+            ...group,
+            workerNumbers: [...group.workerNumbers],
+          })),
+        }
+        : {}),
     }
     updatedRows.current.clear()
     setChangeCount(0)
@@ -971,7 +1039,13 @@ function App() {
 
   // Derive pending-save state and warn before leaving with unsubmitted form changes.
   const unsavedWorkerCount = temporaryWorkers.filter((worker) => !worker.Saved).length
-  const pendingChangeCount = changeCount + unsavedWorkerCount + approvalChangeCount
+  const transferChangeCount = ready &&
+      userRole === 'HR' &&
+      transferGroupSnapshot(transferGroups) !== transferBaselineSnapshot
+    ? 1
+    : 0
+  const pendingChangeCount = changeCount + unsavedWorkerCount +
+    approvalChangeCount + transferChangeCount
   const shouldWarnBeforeUnload = ready &&
     (pendingChangeCount > 0 || saving || hasUnsubmittedFormChanges)
 
@@ -1161,7 +1235,7 @@ function App() {
       {/* Save all pending edits and show their current save/submission status. */}
       <div className="save-bar">
         <span>{saveNotice || (pendingChangeCount
-          ? `${changeCount} employee change${changeCount === 1 ? '' : 's'}, ${approvalChangeCount} approval change${approvalChangeCount === 1 ? '' : 's'}, and ${unsavedWorkerCount} new worker request${unsavedWorkerCount === 1 ? '' : 's'} ready to send`
+          ? `${changeCount} employee change${changeCount === 1 ? '' : 's'}, ${approvalChangeCount} approval change${approvalChangeCount === 1 ? '' : 's'}, ${transferChangeCount} transfer group change${transferChangeCount === 1 ? '' : 's'}, and ${unsavedWorkerCount} new worker request${unsavedWorkerCount === 1 ? '' : 's'} ready to send`
           : 'No changes to send yet')}</span>
         <button className="button button-save" type="button" onClick={saveChanges} disabled={!ready || pendingChangeCount === 0 || saving}>
           {saving ? 'Saving changes...' : 'Save for Review'} <span aria-hidden="true">↗</span>

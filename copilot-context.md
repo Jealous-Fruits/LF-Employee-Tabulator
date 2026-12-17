@@ -37,7 +37,7 @@ LF-Employee-Tabulator/                   The Vite app (all npm commands run here
     EmployeeRequestsPanel.tsx            Grid container (Tabulator mounts into its ref)
   src/features/additionalWorkers/        model.ts (validation, payload, ROLE/PROGRAM option lists, MAX_WORKERS_PER_ADD=1000), AdditionalWorkersPanel.tsx
   src/features/approvals/                ApprovalsPanel.tsx (SeniorManager)
-  src/features/transfers/                TransfersPanel.tsx and model.ts (HR-only, in-memory transfer groups and unique worker-slot assignments)
+  src/features/transfers/                TransfersPanel.tsx and model.ts (HR-only transfer groups, slot assignments, and validation)
   src/features/flightEntry/              csv.ts (RFC-ish CSV parser), useFlightCsv.ts, FlightEntryPanel.tsx (local-only demo)
   src/lib/dateTime.ts                    LF DateTime {dateStr, timeStr "hh:mm:ss AM"} ↔ grid "YYYY-MM-DD"/"HH:mm"
   src/lib/operationId.ts                 crypto.randomUUID save operation IDs
@@ -104,6 +104,7 @@ Laserfiche form (LFForm) ── form.js ──postMessage──▶ iframe: GitHu
 | Employee Work Programs (input) | table `124`; final child field discovered for readiness |
 | Employee management input | set root `190`; readiness field discovered from metadata; lookup rule `1` supplies a five-second empty-result fallback |
 | Employee management output | set root `211`; same field labels/types as input, upserted by Employee_Number |
+| Transfer groups input / output | tables `234` / `241`; matching `TransferGroupID`, `TransferType`, `Business`, `Slots`, `StartDate`, `EndDate` columns; StartDate and EndDate are Date |
 | Worksites (input) | table `111`; final child field discovered for readiness |
 | Role / User Name | `110` / `171` |
 | Sections_Actioned checkbox | `150`. Options: Rehire, ManagerHireRequest, Flight, Approval |
@@ -116,8 +117,8 @@ Laserfiche form (LFForm) ── form.js ──postMessage──▶ iframe: GitHu
 
 **Label mapping (app side):** `formTables.ts` normalizes labels by lowercasing and stripping non-alphanumerics. It maps each label or attributeName to a canonical field (for example `EmployeeNumber` → `Employee_Number`, `RequestStatus` → `Request_Status`, `RequestedArrival` → `Requested_Arrival`).
 
-**Init package shape:** `data = { role, userName, shared:{worksites}, tabs:{employeeRequests:{employees, doNotHireEmployeeNumbers, employeePii, employeeWorkprograms, flights, pendingWorkerRequests}, additionalWorkers:{currentRequests}, approvals?:{decisions,rates}, flightEntry?:{}}, tableColumns, Role, employees, worksites, flights }`.
-- `approvals` is included for SeniorManager only; `flightEntry` for HR only.
+**Init package shape:** `data = { role, userName, shared:{worksites}, tabs:{employeeRequests:{employees, doNotHireEmployeeNumbers, employeePii, employeeWorkprograms, flights, pendingWorkerRequests}, additionalWorkers:{currentRequests}, approvals?:{decisions,rates}, transfers?:{groups,assignments}, flightEntry?:{}}, tableColumns, Role, employees, worksites, flights }`.
+- `approvals` is included for SeniorManager only; `transfers` and `flightEntry` for HR only. Transfer groups load by merging table `234` input with table `241` output; output rows with `TransferType: "Deleted"` are tombstones. Employee assignments come from `TransferGroupID` in management sets `190`/`211`.
 - The capitalized and top-level duplicates (`Role`, `employees`, `worksites`, `flights`) are legacy aliases.
 
 ## 6. Roles, tabs, and permissions
@@ -130,12 +131,12 @@ After the initial valid init package, SeniorManagers land on the Approvals tab b
 | employee-requests | all | `employeeRequests` | Tabulator grid |
 | additional-workers | all | `additionalWorkers` | Read-only Current Requests (input set 190) plus New Requests editor |
 | approvals | SeniorManager | `approvals` | Every row whose Request is exactly `Requested`, including negative-ID pending workers; Referrer is visible and optional Rate edits are saved with an approval or denial |
-| transfers | HR | — | In-memory groups; only Arrived, identified SAWP employees are assignable; not included in Save for Review |
+| transfers | HR | `transfers` | Groups save to table `241`; employee links save to output set `211` by Employee_Number |
 | flight-entry | HR | — | Local CSV preview; nothing is uploaded or saved |
 
-The bridge keeps its own allow-list (`TAB_DEFINITIONS` in form.js, keyed by save component with `saveEnabled` and roles). It rejects save components the role may not use. Add bridge entries only for tabs that add or change a save component; the Transfers tab is local-only and has no bridge integration.
+The bridge keeps its own allow-list (`TAB_DEFINITIONS` in form.js, keyed by save component with `saveEnabled` and roles). It rejects save components the role may not use. Transfer group input table `234` is HR-only; the bridge validates and writes group rows to output table `241`, and updates linked employee `TransferGroupID` values in output set `211`.
 
-**Transfers (HR):** Transfer groups are held only in App state and reset on reload. Spring groups are returning and require start/end dates; Season End groups are non-returning and require only a start date. Each group has 1-100 slots. Assignments are unique by employee number across groups and can be cleared or removed with their group. Candidates are deduplicated current rows with Request `Arrived`, a nonnegative employee number, and an eligible SAWP Work Program. This tab does not write Request status, enforce transfer approvals/completion, or participate in Save for Review; persistence and the Transfers workflow remain future work.
+**Transfers (HR):** Groups load from input table `234`, with output table `241` overriding by `TransferGroupID`; output rows whose `TransferType` is `Deleted` remove the matching input group. The app writes group metadata to `241` and employee assignments to `TransferGroupID` in output set `211`. Spring groups are returning and require start/end dates; Season End groups are non-returning and require only a start date. Each group has 1-100 slots. Assignments are unique by employee number across groups and can be cleared or removed with their group. Candidates are deduplicated current rows with Request `Arrived`, a nonnegative employee number, and an eligible SAWP Work Program. This tab does not write Request status or enforce transfer approvals/completion.
 
 **Request-status transitions** (`requestStatus.ts`; also documented in `request-status-matrix.md`):
 - Manager/SeniorManager:
@@ -232,7 +233,8 @@ The bridge keeps its own allow-list (`TAB_DEFINITIONS` in form.js, keyed by save
    - Changed non-blank flights need a number.
    - A Manager's own `Requested` returning rows need Role; Rate is optional.
    - Unsaved workers must pass validation.
-2. **Bundle construction:** `buildTabSaveChanges` includes only components the role can see: employeeRequests, additionalWorkers, and approvals.
+   - Transfer groups have unique IDs, valid dates/types/slot counts, and no employee appears in more than one group or beyond a group's capacity.
+2. **Bundle construction:** `buildTabSaveChanges` includes request components; HR transfer changes add `transfers:{groups,assignments}` to the same save operation.
 3. **Payload rules:**
    - Employee rows are serialized by `toRequestPayload`. Dates go out as LF `{dateStr, timeStr?}`.
    - Negative-ID rows carry `Status`: Approved, Management Refusal, or Cancel when the Request is one of those; otherwise their original worker status.
@@ -242,9 +244,10 @@ The bridge keeps its own allow-list (`TAB_DEFINITIONS` in form.js, keyed by save
    - These caches live in the bridge's memory and are lost when the form reloads.
 5. **Bridge processing** (`normalizeSaveComponents` → `writeSaveComponents`):
    - Only one save runs at a time.
-   - If the bundle has no requests, the bridge acknowledges without touching `Submit_Status`.
+   - If the bundle has no persistable components, the bridge acknowledges without touching `Submit_Status`.
    - Otherwise it writes a "saving" notice to `122`, sets `Submit_Status=False`, writes, updates Sections_Actioned, writes the review summary to `122`, then sets `Submit_Status=True`.
-   - All components upsert complete employee management records to output set 211 by Employee_Number. Negative employee numbers identify existing pending workers; newly created workers use unique `T{n}` output IDs.
+   - Employee request components upsert complete employee management records to output set 211 by Employee_Number. Negative employee numbers identify existing pending workers; newly created workers use unique `T{n}` output IDs.
+   - `transfers` upserts changed group rows to output table 241, writes `TransferType:"Deleted"` tombstones for removed groups, and updates only changed employee `TransferGroupID` values in output set 211.
    - `additionalWorkers`: Request_Status is `Requested`, or `Approved` for a SeniorManager.
    - `approvals`: Status must be `Approved` or `Management Refusal`, and the saved record includes the original request data.
    - If a component fails, the bridge attempts to roll back its changes before returning the error. Earlier completed components remain written.
@@ -252,6 +255,7 @@ The bridge keeps its own allow-list (`TAB_DEFINITIONS` in form.js, keyed by save
    - Manager/SeniorManager: existing-employee rows mark `Rehire`; negative or additional-worker rows mark `ManagerHireRequest`.
    - SeniorManager approval saves mark `Approval`.
    - HR: any employee or worker save marks `Flight`.
+   - Transfer saves do not change Request status or set a Sections_Actioned option.
    - `RollCall` reflects whether table 148 is non-empty.
    - Removing a worker recalculates these flags from the output set.
 7. **App acknowledgement handling:**

@@ -32,6 +32,7 @@ const TAB_DEFINITIONS: readonly TabDefinition[] = [
     panelId: 'transfers-panel',
     description: 'Create transfer groups and assign arrived SAWP workers.',
     roles: ['HR'],
+    saveComponent: 'transfers',
   },
   {
     id: 'flight-entry',

@@ -18,7 +18,11 @@ type TableComponent = {
   componentType?: unknown;
 };
 type TableReport = Record<string, { rowCount: number; columns: TableColumnMetadata[] }>;
-type SaveChanges = Record<string, { requests: BridgeRow[] }>;
+type SaveChanges = Record<string, {
+  requests: BridgeRow[];
+  groups?: BridgeRow[];
+  assignments?: BridgeRow[];
+}>;
 type SaveResult = {
   type: "employee-request:saved";
   operationId: string | null;
@@ -41,6 +45,7 @@ const FIELD_IDS = Object.freeze({
   employeeWorkprograms: { table: 124 },
   sectionsActioned: 150,
   managementInput: { table: 190 },
+  transferGroups: { table: 234 },
   worksites: {
     table: 111,
   },
@@ -48,6 +53,18 @@ const FIELD_IDS = Object.freeze({
 });
 
 const OUTPUT_SET_ROOT = 211;
+const TRANSFER_GROUPS_OUTPUT_ROOT = 241;
+const TRANSFER_GROUP_COLUMNS = [
+  "transfergroupid",
+  "transfertype",
+  "business",
+  "slots",
+  "startdate",
+  "enddate",
+] as const;
+const TRANSFER_GROUP_TYPES = ["Spring", "Season End"] as const;
+const DELETED_TRANSFER_TYPE = "Deleted";
+const MAX_TRANSFER_WORKERS_PER_GROUP = 100;
 const INIT_SCHEMA_VERSION = 3;
 const SAVE_SCHEMA_VERSION = 3;
 const SUPPORTED_SAVE_SCHEMA_VERSIONS = [2, SAVE_SCHEMA_VERSION];
@@ -75,6 +92,10 @@ const DATA_COMPONENTS = Object.freeze({
   managementInput: {
     table: FIELD_IDS.managementInput.table,
   },
+  transferGroups: {
+    table: FIELD_IDS.transferGroups.table,
+    roles: ["HR"],
+  },
   worksites: {
     table: FIELD_IDS.worksites.table,
   },
@@ -90,6 +111,7 @@ const TAB_DEFINITIONS = Object.freeze({
     saveEnabled: true,
   },
   approvals: { roles: ["SeniorManager"], saveEnabled: true },
+  transfers: { roles: ["HR"], saveEnabled: true },
   flightEntry: { roles: ["HR"], saveEnabled: false },
 });
 
@@ -364,6 +386,254 @@ function readManagementRows() {
   const table = toTabulatorData(rawValues, "managementInput", true);
   discoverRootFieldMap(FIELD_IDS.managementInput.table, table);
   return table.rows;
+}
+
+function discoverTransferGroupFieldMap(rootId: number, table: TableData) {
+  const columnsByKey = new Map<string, TableColumn>();
+  for (const column of table.columns) {
+    const key = outputLabelKey(column.title);
+    if (!(TRANSFER_GROUP_COLUMNS as readonly string[]).includes(key)) continue;
+    if (columnsByKey.has(key)) {
+      throw new Error(
+        `Table ${rootId} has multiple columns matching "${column.title}".`,
+      );
+    }
+    if (rootId === TRANSFER_GROUPS_OUTPUT_ROOT && column.fieldId == null) {
+      throw new Error(
+        `Table ${rootId} column "${column.title}" has no component field ID.`,
+      );
+    }
+    columnsByKey.set(key, column);
+  }
+  const missingColumns = TRANSFER_GROUP_COLUMNS.filter(
+    (key) => !columnsByKey.has(key),
+  );
+  if (missingColumns.length) {
+    throw new Error(
+      `Table ${rootId} is missing required column(s): ${missingColumns.join(", ")}.`,
+    );
+  }
+
+  for (const key of ["startdate", "enddate"]) {
+    const column = columnsByKey.get(key)!;
+    const metadata = table.columnMetadata.find(
+      ({ label }) => outputLabelKey(label) === key,
+    );
+    const componentType = metadata?.componentType
+      .replace(/[^a-z0-9]/gi, "")
+      .toLowerCase();
+    if (!componentType || !["date", "datetime"].includes(componentType)) {
+      throw new Error(
+        `Table ${rootId} column "${column.title}" must have component type Date or DateTime.`,
+      );
+    }
+  }
+  return columnsByKey;
+}
+
+function transferGroupFromRow(
+  row: BridgeRow,
+  columnsByKey: Map<string, TableColumn>,
+): BridgeRow {
+  return Object.fromEntries(
+    TRANSFER_GROUP_COLUMNS.map((key) => {
+      const field = columnsByKey.get(key)!.field;
+      return [
+        {
+          transfergroupid: "TransferGroupID",
+          transfertype: "TransferType",
+          business: "Business",
+          slots: "Slots",
+          startdate: "StartDate",
+          enddate: "EndDate",
+        }[key],
+        row[field] ?? "",
+      ];
+    }),
+  );
+}
+
+function readTransferGroupTables() {
+  const inputTable = toTabulatorData(
+    LFForm.getFieldValues({ fieldId: FIELD_IDS.transferGroups.table }),
+    "transferGroups",
+    true,
+  );
+  const outputTable = toTabulatorData(
+    LFForm.getFieldValues({ fieldId: TRANSFER_GROUPS_OUTPUT_ROOT }),
+    "transferGroupsOutput",
+  );
+  const inputColumnsByKey = discoverTransferGroupFieldMap(
+    FIELD_IDS.transferGroups.table,
+    inputTable,
+  );
+  const outputColumnsByKey = discoverTransferGroupFieldMap(
+    TRANSFER_GROUPS_OUTPUT_ROOT,
+    outputTable,
+  );
+  const schemaFor = (table: TableData) =>
+    table.columnMetadata
+      .map(({ label, componentType }) => ({ label, componentType }))
+      .sort((left, right) =>
+        `${left.label}\u0000${left.componentType}`.localeCompare(
+          `${right.label}\u0000${right.componentType}`,
+        ),
+      );
+  if (JSON.stringify(schemaFor(inputTable)) !== JSON.stringify(schemaFor(outputTable))) {
+    throw new Error(
+      "Transfer_Groups (234) and Transfer_Groups_Output (241) must have matching column labels and component types.",
+    );
+  }
+  return {
+    inputTable,
+    outputTable,
+    inputColumnsByKey,
+    outputColumnsByKey,
+  };
+}
+
+function readTransferGroupRows() {
+  const {
+    inputTable,
+    outputTable,
+    inputColumnsByKey,
+    outputColumnsByKey,
+  } = readTransferGroupTables();
+  const groups = new Map<string, BridgeRow>();
+  const outputGroupIds = new Set<string>();
+  for (const row of inputTable.rows) {
+    const group = transferGroupFromRow(row, inputColumnsByKey);
+    const id = tableFieldText(group.TransferGroupID);
+    if (!id) continue;
+    if (groups.has(id)) {
+      throw new Error(`Transfer_Groups (234) contains duplicate TransferGroupID ${id}.`);
+    }
+    groups.set(id, group);
+  }
+  for (const row of outputTable.rows) {
+    const group = transferGroupFromRow(row, outputColumnsByKey);
+    const id = tableFieldText(group.TransferGroupID);
+    if (!id) continue;
+    if (outputGroupIds.has(id)) {
+      throw new Error(
+        `Transfer_Groups_Output (241) contains duplicate TransferGroupID ${id}.`,
+      );
+    }
+    outputGroupIds.add(id);
+    if (tableFieldText(group.TransferType) === DELETED_TRANSFER_TYPE) {
+      groups.delete(id);
+      continue;
+    }
+    groups.set(id, group);
+  }
+  return [...groups.values()];
+}
+
+function readTransferEmployeeAssignments() {
+  const { inputTable, outputTable, inputColumnsByKey, columnsByKey } =
+    readOutputSetTables();
+  const employeeColumn = inputColumnsByKey.get("employeenumber")!;
+  const inputTransferGroupColumn = inputColumnsByKey.get("transfergroupid")!;
+  const outputEmployeeColumn = columnsByKey.get("employeenumber")!;
+  const outputTransferGroupColumn = columnsByKey.get("transfergroupid")!;
+  const employees = new Map<string, string>();
+  const outputEmployeeNumbers = new Set<string>();
+  for (const row of inputTable.rows) {
+    const employeeNumber = tableFieldText(row[employeeColumn.field]);
+    if (!employeeNumber) continue;
+    if (employees.has(employeeNumber)) {
+      throw new Error(
+        `Employee management input contains duplicate Employee_Number ${employeeNumber}.`,
+      );
+    }
+    employees.set(
+      employeeNumber,
+      tableFieldText(row[inputTransferGroupColumn.field]),
+    );
+  }
+  for (const row of outputTable.rows) {
+    const employeeNumber = tableFieldText(row[outputEmployeeColumn.field]);
+    if (!employeeNumber) continue;
+    if (outputEmployeeNumbers.has(employeeNumber)) {
+      throw new Error(
+        `Employee management output contains duplicate Employee_Number ${employeeNumber}.`,
+      );
+    }
+    outputEmployeeNumbers.add(employeeNumber);
+    if (employees.has(employeeNumber)) {
+      employees.set(
+        employeeNumber,
+        tableFieldText(row[outputTransferGroupColumn.field]),
+      );
+    }
+  }
+  return [...employees]
+    .filter(([, groupId]) => groupId)
+    .map(([employeeNumber, groupId]) => ({
+      Employee_Number: employeeNumber,
+      TransferGroupID: groupId,
+    }));
+}
+
+function readTransferEligibleEmployeeNumbers() {
+  const { inputTable, outputTable, inputColumnsByKey, columnsByKey } =
+    readOutputSetTables();
+  const employeeColumn = inputColumnsByKey.get("employeenumber")!;
+  const requestStatusColumn = inputColumnsByKey.get("requeststatus")!;
+  const outputEmployeeColumn = columnsByKey.get("employeenumber")!;
+  const outputRequestStatusColumn = columnsByKey.get("requeststatus")!;
+  const requestStatuses = new Map<string, string>();
+  for (const row of inputTable.rows) {
+    const employeeNumber = tableFieldText(row[employeeColumn.field]);
+    if (employeeNumber) {
+      requestStatuses.set(
+        employeeNumber,
+        tableFieldText(row[requestStatusColumn.field]),
+      );
+    }
+  }
+  for (const row of outputTable.rows) {
+    const employeeNumber = tableFieldText(row[outputEmployeeColumn.field]);
+    if (employeeNumber && requestStatuses.has(employeeNumber)) {
+      requestStatuses.set(
+        employeeNumber,
+        tableFieldText(row[outputRequestStatusColumn.field]),
+      );
+    }
+  }
+
+  const workProgramsByEmployee = new Map<string, string>();
+  for (const row of readEmployeeWorkprogramRows()) {
+    const employeeNumber = tableFieldText(
+      Object.entries(row).find(([field]) =>
+        outputLabelKey(field) === "employeenumber",
+      )?.[1],
+    );
+    const workProgram = tableFieldText(
+      Object.entries(row).find(([field]) =>
+        outputLabelKey(field) === "workprogram",
+      )?.[1],
+    );
+    if (employeeNumber) workProgramsByEmployee.set(employeeNumber, workProgram);
+  }
+  return new Set(
+    [...requestStatuses]
+      .filter(([employeeNumber, requestStatus]) => {
+        const numericEmployeeNumber = Number(employeeNumber);
+        const workProgram = (
+          workProgramsByEmployee.get(employeeNumber) ?? ""
+        ).trim().toLowerCase();
+        const isEditableWorkProgram = workProgram === "lmia" ||
+          workProgram === "seasonal" ||
+          workProgram.includes("temporary");
+        return Number.isSafeInteger(numericEmployeeNumber) &&
+          numericEmployeeNumber >= 0 &&
+          requestStatus === "Arrived" &&
+          isEditableWorkProgram &&
+          workProgram.includes("sawp");
+      })
+      .map(([employeeNumber]) => employeeNumber),
+  );
 }
 
 function readEmployeeRows() {
@@ -700,6 +970,13 @@ function buildFlightEntryTabData() {
   return {};
 }
 
+function buildTransfersTabData() {
+  return {
+    groups: readTransferGroupRows(),
+    assignments: readTransferEmployeeAssignments(),
+  };
+}
+
 function buildTabsData(role: string) {
   const managementRows = readManagementRows();
   const allPendingWorkerRequests = readPendingWorkerRequestRows(managementRows);
@@ -710,6 +987,7 @@ function buildTabsData(role: string) {
     employeeRequests: ReturnType<typeof buildEmployeeRequestsTabData>;
     additionalWorkers: ReturnType<typeof buildAdditionalWorkersTabData>;
     approvals?: { decisions: Record<string, string>; rates: Record<string, string> };
+    transfers?: ReturnType<typeof buildTransfersTabData>;
     flightEntry?: Record<string, never>;
   } = {
     employeeRequests: buildEmployeeRequestsTabData(role, pendingWorkerRequests, managementRows),
@@ -719,6 +997,7 @@ function buildTabsData(role: string) {
     tabs.approvals = readApprovalState();
   }
   if (role === "HR") {
+    tabs.transfers = buildTransfersTabData();
     tabs.flightEntry = buildFlightEntryTabData();
   }
   return tabs;
@@ -756,7 +1035,10 @@ function buildInitialDataPackage(role: string) {
 
 function requiredDataComponents(role: string) {
   return (Object.keys(DATA_COMPONENTS) as ComponentName[])
-    .filter((name) => name !== "employeePii" || role === "HR")
+    .filter((name) =>
+      (name !== "employeePii" || role === "HR") &&
+      (name !== "transferGroups" || role === "HR"),
+    )
     .map((name) => ({ name, ...DATA_COMPONENTS[name] }));
 }
 
@@ -766,6 +1048,7 @@ const DATA_COMPONENT_LABELS = Object.freeze({
   employeePii: "Employee personal details",
   employeeWorkprograms: "Employee work programs",
   managementInput: "Employee management data",
+  transferGroups: "Transfer groups",
   worksites: "Worksites",
   role: "User role",
 });
@@ -1121,6 +1404,181 @@ function normalizeSaveRequest(
   };
 }
 
+function validDateText(value: unknown): string {
+  const date = String(value ?? "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return "";
+  const parsed = new Date(`${date}T00:00:00.000Z`);
+  return !Number.isNaN(parsed.getTime()) &&
+      parsed.toISOString().slice(0, 10) === date
+    ? date
+    : "";
+}
+
+function normalizeTransferChanges(component: {
+  groups?: unknown;
+  assignments?: unknown;
+}) {
+  if (!Array.isArray(component.groups) || !Array.isArray(component.assignments)) {
+    throw new Error(
+      'Save component "transfers" must contain groups and assignments arrays.',
+    );
+  }
+  const groups = component.groups.map((rawGroup, index) => {
+    if (!rawGroup || typeof rawGroup !== "object" || Array.isArray(rawGroup)) {
+      throw new Error(`Transfer group ${index + 1} is invalid.`);
+    }
+    const group = rawGroup as BridgeRow;
+    const id = String(group.TransferGroupID ?? "").trim();
+    const transferType = String(group.TransferType ?? "").trim();
+    const business = String(group.Business ?? "").trim();
+    const slots = Number(group.Slots);
+    const startDate = validDateText(group.StartDate);
+    const endDate = String(group.EndDate ?? "").trim();
+    if (!id) throw new Error(`Transfer group ${index + 1} requires TransferGroupID.`);
+    if (!(TRANSFER_GROUP_TYPES as readonly string[]).includes(transferType)) {
+      throw new Error(`Transfer group ${id} has an invalid TransferType.`);
+    }
+    if (!business) throw new Error(`Transfer group ${id} requires Business.`);
+    if (
+      !Number.isSafeInteger(slots) ||
+      slots < 1 ||
+      slots > MAX_TRANSFER_WORKERS_PER_GROUP
+    ) {
+      throw new Error(`Transfer group ${id} has an invalid Slots value.`);
+    }
+    if (!startDate) throw new Error(`Transfer group ${id} has an invalid StartDate.`);
+    if (transferType === "Spring") {
+      const validEndDate = validDateText(endDate);
+      if (!validEndDate || validEndDate < startDate) {
+        throw new Error(`Spring transfer group ${id} has an invalid EndDate.`);
+      }
+      return {
+        TransferGroupID: id,
+        TransferType: transferType,
+        Business: business,
+        Slots: slots,
+        StartDate: startDate,
+        EndDate: validEndDate,
+      };
+    }
+    if (endDate) {
+      throw new Error(`Season End transfer group ${id} must not have an EndDate.`);
+    }
+    return {
+      TransferGroupID: id,
+      TransferType: transferType,
+      Business: business,
+      Slots: slots,
+      StartDate: startDate,
+      EndDate: "",
+    };
+  });
+  const groupsById = new Map<string, BridgeRow>();
+  for (const group of groups) {
+    const id = String(group.TransferGroupID);
+    if (groupsById.has(id)) throw new Error(`TransferGroupID ${id} is duplicated.`);
+    groupsById.set(id, group);
+  }
+
+  const assignments = component.assignments.map((rawAssignment, index) => {
+    if (
+      !rawAssignment ||
+      typeof rawAssignment !== "object" ||
+      Array.isArray(rawAssignment)
+    ) {
+      throw new Error(`Transfer employee assignment ${index + 1} is invalid.`);
+    }
+    const assignment = rawAssignment as BridgeRow;
+    const employeeNumber = String(assignment.Employee_Number ?? "").trim();
+    const groupId = String(assignment.TransferGroupID ?? "").trim();
+    const numericEmployeeNumber = Number(employeeNumber);
+    if (
+      !employeeNumber ||
+      !Number.isSafeInteger(numericEmployeeNumber) ||
+      numericEmployeeNumber < 0
+    ) {
+      throw new Error(`Transfer employee assignment ${index + 1} has an invalid Employee_Number.`);
+    }
+    if (groupId && !groupsById.has(groupId)) {
+      throw new Error(
+        `Employee ${employeeNumber} references unknown TransferGroupID ${groupId}.`,
+      );
+    }
+    return { Employee_Number: employeeNumber, TransferGroupID: groupId };
+  });
+  const assignedEmployeeNumbers = new Set<string>();
+  const assignedSlotsByGroup = new Map<string, number>();
+  for (const assignment of assignments) {
+    const employeeNumber = String(assignment.Employee_Number);
+    if (assignedEmployeeNumbers.has(employeeNumber)) {
+      throw new Error(`Employee ${employeeNumber} has duplicate transfer assignments.`);
+    }
+    assignedEmployeeNumbers.add(employeeNumber);
+  }
+
+  const { inputTable, outputTable, inputColumnsByKey, columnsByKey } =
+    readOutputSetTables();
+  const inputEmployeeColumn = inputColumnsByKey.get("employeenumber")!;
+  const outputEmployeeColumn = columnsByKey.get("employeenumber")!;
+  const availableEmployeeNumbers = new Set([
+    ...inputTable.rows.map((row) =>
+      tableFieldText(row[inputEmployeeColumn.field]),
+    ),
+    ...outputTable.rows.map((row) =>
+      tableFieldText(row[outputEmployeeColumn.field]),
+    ),
+  ].filter(Boolean));
+  const effectiveAssignments = new Map(
+    readTransferEmployeeAssignments().map(({ Employee_Number, TransferGroupID }) =>
+      [Employee_Number, TransferGroupID],
+    ),
+  );
+  const employeeNumbersWithNewAssignments = assignments
+    .filter((assignment) =>
+      assignment.TransferGroupID &&
+      effectiveAssignments.get(String(assignment.Employee_Number)) !==
+        assignment.TransferGroupID,
+    )
+    .map((assignment) => String(assignment.Employee_Number));
+  const eligibleEmployeeNumbers = employeeNumbersWithNewAssignments.length
+    ? readTransferEligibleEmployeeNumbers()
+    : new Set<string>();
+  for (const assignment of assignments) {
+    const employeeNumber = String(assignment.Employee_Number);
+    if (!availableEmployeeNumbers.has(employeeNumber)) {
+      throw new Error(`Employee ${employeeNumber} has no employee management row.`);
+    }
+    const groupId = String(assignment.TransferGroupID);
+    if (groupId) {
+      if (
+        effectiveAssignments.get(employeeNumber) !== groupId &&
+        !eligibleEmployeeNumbers.has(employeeNumber)
+      ) {
+        throw new Error(
+          `Employee ${employeeNumber} must be Arrived and have an eligible SAWP Work Program before assignment.`,
+        );
+      }
+      effectiveAssignments.set(employeeNumber, groupId);
+    } else {
+      effectiveAssignments.delete(employeeNumber);
+    }
+  }
+  for (const [employeeNumber, groupId] of effectiveAssignments) {
+    const group = groupsById.get(groupId);
+    if (!group) {
+      throw new Error(
+        `Employee ${employeeNumber} references unknown TransferGroupID ${groupId}.`,
+      );
+    }
+    const count = (assignedSlotsByGroup.get(groupId) ?? 0) + 1;
+    assignedSlotsByGroup.set(groupId, count);
+    if (count > Number(group.Slots)) {
+      throw new Error(`Transfer group ${groupId} has more assignments than Slots allow.`);
+    }
+  }
+  return { groups, assignments };
+}
+
 function escapeHtml(value: unknown) {
   return String(value ?? "").replace(
     /[&<>"']/g,
@@ -1305,7 +1763,11 @@ async function setOutputFieldValue(
 
 function normalizeSaveComponents(message: {
   schemaVersion?: number;
-  changes?: Record<string, { requests?: unknown }>;
+  changes?: Record<string, {
+    requests?: unknown;
+    groups?: unknown;
+    assignments?: unknown;
+  }>;
   requests?: unknown;
 }) {
   const role = readUserRole();
@@ -1378,6 +1840,16 @@ function normalizeSaveComponents(message: {
         throw new Error(
           `Save component "${name}" must contain a requests array.`,
         );
+      }
+      if (name === "transfers") {
+        if (component.requests.length > 0) {
+          throw new Error('Save component "transfers" must have an empty requests array.');
+        }
+        changes[name] = {
+          requests: [],
+          ...normalizeTransferChanges(component),
+        };
+        continue;
       }
       changes[name] = {
         requests: component.requests.map((request, index) => {
@@ -1883,6 +2355,213 @@ async function appendAdditionalWorkerRequestsToOutputTable(
   });
 }
 
+function transferGroupValueText(value: unknown): string {
+  if (value && typeof value === "object") {
+    const source = value as BridgeRow;
+    return String(source.dateStr ?? source.data ?? source.value ?? "").trim();
+  }
+  return String(value ?? "").trim();
+}
+
+function transferGroupRecordsMatch(left: BridgeRow, right: BridgeRow) {
+  return TRANSFER_GROUP_COLUMNS.every((key) => {
+    const field = {
+      transfergroupid: "TransferGroupID",
+      transfertype: "TransferType",
+      business: "Business",
+      slots: "Slots",
+      startdate: "StartDate",
+      enddate: "EndDate",
+    }[key];
+    if (key === "slots") {
+      return Number(left[field]) === Number(right[field]);
+    }
+    return transferGroupValueText(left[field]) === transferGroupValueText(right[field]);
+  });
+}
+
+async function writeTransferGroupsToOutputTable(groups: BridgeRow[]) {
+  const {
+    inputTable,
+    outputTable,
+    inputColumnsByKey,
+    outputColumnsByKey,
+  } = readTransferGroupTables();
+  const inputGroups = new Map<string, BridgeRow>();
+  const outputGroups = new Map<string, { row: BridgeRow; index: number }>();
+  inputTable.rows.forEach((row) => {
+    const group = transferGroupFromRow(row, inputColumnsByKey);
+    const id = transferGroupValueText(group.TransferGroupID);
+    if (!id) return;
+    if (inputGroups.has(id)) {
+      throw new Error(`Transfer_Groups (234) contains duplicate TransferGroupID ${id}.`);
+    }
+    inputGroups.set(id, group);
+  });
+  outputTable.rows.forEach((row, index) => {
+    const group = transferGroupFromRow(row, outputColumnsByKey);
+    const id = transferGroupValueText(group.TransferGroupID);
+    if (!id) return;
+    if (outputGroups.has(id)) {
+      throw new Error(
+        `Transfer_Groups_Output (241) contains duplicate TransferGroupID ${id}.`,
+      );
+    }
+    outputGroups.set(id, { row: group, index });
+  });
+
+  const desiredGroups = new Map(
+    groups.map((group) => [
+      transferGroupValueText(group.TransferGroupID),
+      group,
+    ]),
+  );
+  const ids = new Set([...inputGroups.keys(), ...outputGroups.keys()]);
+  const rowsToWrite = new Map<string, BridgeRow>();
+  for (const [id, group] of desiredGroups) {
+    const inputGroup = inputGroups.get(id);
+    const outputGroup = outputGroups.get(id)?.row;
+    if (
+      outputGroup
+        ? !transferGroupRecordsMatch(outputGroup, group)
+        : !inputGroup || !transferGroupRecordsMatch(inputGroup, group)
+    ) {
+      rowsToWrite.set(id, group);
+    }
+  }
+  for (const id of ids) {
+    if (desiredGroups.has(id)) continue;
+    const outputGroup = outputGroups.get(id)?.row;
+    if (transferGroupValueText(outputGroup?.TransferType) === DELETED_TRANSFER_TYPE) {
+      continue;
+    }
+    rowsToWrite.set(id, {
+      TransferGroupID: id,
+      TransferType: DELETED_TRANSFER_TYPE,
+      Business: "",
+      Slots: "",
+      StartDate: "",
+      EndDate: "",
+    });
+  }
+  if (rowsToWrite.size === 0) return 0;
+
+  const newRows = [...rowsToWrite].filter(([id]) => !outputGroups.has(id));
+  if (newRows.length) {
+    const response = await LFForm.addSet(
+      { fieldId: TRANSFER_GROUPS_OUTPUT_ROOT },
+      newRows.length,
+    );
+    assertLfFormSuccess(response, "addSet(Transfer_Groups_Output)");
+  }
+
+  const writeTasks: Array<{
+    fieldName: string;
+    fieldId: number;
+    index: number;
+    value: unknown;
+    previousValue: unknown;
+    isNew: boolean;
+  }> = [];
+  let newRowIndex = 0;
+  for (const [id, group] of rowsToWrite) {
+    const existing = outputGroups.get(id);
+    const index = existing?.index ?? outputTable.rows.length + newRowIndex++;
+    const values: Record<string, unknown> = {
+      transfergroupid: group.TransferGroupID,
+      transfertype: group.TransferType,
+      business: group.Business,
+      slots: group.Slots,
+      startdate: group.StartDate,
+      enddate: group.EndDate,
+    };
+    const keysToWrite = group.TransferType === DELETED_TRANSFER_TYPE
+      ? ["transfergroupid", "transfertype"] as const
+      : TRANSFER_GROUP_COLUMNS;
+    for (const key of keysToWrite) {
+      const column = outputColumnsByKey.get(key)!;
+      const metadata = outputTable.columnMetadata.find(
+        ({ label }) => outputLabelKey(label) === key,
+      );
+      const componentType = metadata?.componentType
+        .replace(/[^a-z0-9]/gi, "")
+        .toLowerCase();
+      const value = key === "slots" &&
+          componentType === "number"
+        ? Number(values[key])
+        : (key === "startdate" || key === "enddate") &&
+            componentType === "datetime" &&
+            String(values[key] ?? "")
+          ? { dateStr: String(values[key]) }
+        : String(values[key] ?? "");
+      const previousValue = existing?.row[column.field] ?? "";
+      if (
+        existing &&
+        transferGroupValueText(previousValue) === transferGroupValueText(value)
+      ) {
+        continue;
+      }
+      writeTasks.push({
+        fieldName: `transferGroups.${key}`,
+        fieldId: column.fieldId!,
+        index,
+        value,
+        previousValue,
+        isNew: !existing,
+      });
+    }
+  }
+
+  const writeResults = await Promise.allSettled(
+    writeTasks.map(({ fieldName, fieldId, index, value }) =>
+      setOutputFieldValue(fieldName, fieldId, index, value),
+    ),
+  );
+  const failedWrite = writeResults.find((result) => result.status === "rejected");
+  if (failedWrite?.status === "rejected") {
+    const rollbackResults = await Promise.allSettled(
+      writeTasks
+        .filter((task) => !task.isNew)
+        .map((task) =>
+          setOutputFieldValue(
+            `${task.fieldName}Rollback`,
+            task.fieldId,
+            task.index,
+            task.previousValue,
+          ),
+        ),
+    );
+    const rollbackFailures: Array<{ index: unknown; error: unknown }> =
+      rollbackResults.flatMap((result, index) =>
+      result.status === "rejected"
+        ? [{ index, error: result.reason }]
+        : [],
+      );
+    const addedIndices = newRows.map((_, index) =>
+      outputTable.rows.length + index,
+    ).sort((left, right) => right - left);
+    if (addedIndices.length) {
+      try {
+        const response = await LFForm.deleteSet(
+          { fieldId: TRANSFER_GROUPS_OUTPUT_ROOT },
+          ...addedIndices,
+        );
+        assertLfFormSuccess(response, "deleteSet(Transfer_Groups_Output rollback)");
+      } catch (error) {
+        rollbackFailures.push({ index: addedIndices.join(","), error });
+      }
+    }
+    if (rollbackFailures.length) {
+      throw new AggregateError(
+        [failedWrite.reason, ...rollbackFailures.map(({ error }) => error)],
+        "Transfer group writes failed and could not be fully rolled back.",
+      );
+    }
+    throw failedWrite.reason;
+  }
+  return rowsToWrite.size;
+}
+
 async function writeApprovalDecisionsToOutputTable(requests: BridgeRow[]) {
   if (requests.length === 0) return 0;
 
@@ -1927,6 +2606,33 @@ async function writeSaveComponents(changes: SaveChanges, operation: SaveOperatio
     if (operation.completedComponents.has(component)) {
       componentResults[component] =
         operation.completedComponents.get(component)!;
+      continue;
+    }
+
+    if (component === "transfers") {
+      const groupsKey = "transfers:groups";
+      const assignmentsKey = "transfers:assignments";
+      if (!operation.completedComponents.has(groupsKey)) {
+        operation.completedComponents.set(
+          groupsKey,
+          await writeTransferGroupsToOutputTable(data.groups ?? []),
+        );
+      }
+      if (!operation.completedComponents.has(assignmentsKey)) {
+        operation.completedComponents.set(
+          assignmentsKey,
+          await upsertOutputSets(data.assignments ?? []),
+        );
+      }
+      const rowsSaved =
+        operation.completedComponents.get(groupsKey)! +
+        operation.completedComponents.get(assignmentsKey)!;
+      operation.completedComponents.set(component, rowsSaved);
+      componentResults[component] = rowsSaved;
+      console.info("[LF bridge] transfer groups and employee links saved", {
+        groupsWritten: operation.completedComponents.get(groupsKey),
+        employeeLinksWritten: operation.completedComponents.get(assignmentsKey),
+      });
       continue;
     }
 
@@ -2287,10 +2993,12 @@ window.addEventListener("message", async (event) => {
       }
     }
 
-    const hasPersistableRequests = Object.values(
+    const hasPersistableChanges = Object.entries(
       normalizedSave?.changes ?? {},
-    ).some((data) => data.requests.length > 0);
-    if (normalizedSave && saveOperation && !hasPersistableRequests) {
+    ).some(([component, data]) =>
+      component === "transfers" || data.requests.length > 0,
+    );
+    if (normalizedSave && saveOperation && !hasPersistableChanges) {
       const { components, discardedComponents } = await writeSaveComponents(
         normalizedSave.changes,
         saveOperation,
@@ -2310,7 +3018,7 @@ window.addEventListener("message", async (event) => {
     await writeSaveSummary(
       isWorkerRemoval
         ? "<p>Removing saved worker request. Please wait...</p>"
-        : "<p>Saving employee request changes. Please wait...</p>",
+        : "<p>Saving changes to the Laserfiche form. Please wait...</p>",
     );
     await setSubmissionStatus(false);
     if (isWorkerRemoval) {
@@ -2358,7 +3066,7 @@ window.addEventListener("message", async (event) => {
     };
     event.source.postMessage(saveOperation.result, TABULATOR_ORIGIN);
   } catch (error) {
-    console.error("[LF bridge] could not save employee requests", error);
+    console.error("[LF bridge] could not save form changes", error);
     try {
       await writeSaveSummary(
         `<h3>Save incomplete</h3><p>The latest changes could not be saved completely. Do not submit the form until the save succeeds.</p>${pendingReviewRequests.length ? buildSaveSummary(pendingReviewRequests) : ""}`,

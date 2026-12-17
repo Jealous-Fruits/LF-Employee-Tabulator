@@ -27,6 +27,14 @@ const OUTPUT_COLUMNS = [
   ["TransferGroupID", "SingleLine"],
   ["Gender", "SingleLine"],
 ];
+const TRANSFER_GROUP_COLUMNS = [
+  ["TransferGroupID", "SingleLine"],
+  ["TransferType", "SingleLine"],
+  ["Business", "SingleLine"],
+  ["Slots", "Number"],
+  ["StartDate", "Date"],
+  ["EndDate", "Date"],
+];
 
 function createBridge(failingFieldId, userRole = "", options = {}) {
   const writes = [];
@@ -50,6 +58,10 @@ function createBridge(failingFieldId, userRole = "", options = {}) {
     Flight_Date: { dateStr: "2027-01-04", timeStr: "09:00:00 AM" },
     Gender: "F",
   }]).map((row) => ({ ...row }));
+  const transferInputRows = (options.transferInputRows ?? [{}])
+    .map((row) => ({ ...row }));
+  const transferOutputRows = (options.transferOutputRows ?? [{}])
+    .map((row) => ({ ...row }));
   const outputColumns = OUTPUT_COLUMNS.map(([label, type], index) => ({
     label: options.outputLabelOverrides?.[label] ?? label,
     type: options.outputTypeOverrides?.[label] ?? type,
@@ -59,6 +71,16 @@ function createBridge(failingFieldId, userRole = "", options = {}) {
     label: options.inputLabelOverrides?.[label] ?? label,
     type: options.inputTypeOverrides?.[label] ?? type,
     fieldId: 1900 + index,
+  }));
+  const transferInputColumns = TRANSFER_GROUP_COLUMNS.map(([label, type], index) => ({
+    label,
+    type: options.transferDateTypeOverrides?.[label] ?? type,
+    fieldId: 2340 + index,
+  }));
+  const transferOutputColumns = TRANSFER_GROUP_COLUMNS.map(([label, type], index) => ({
+    label,
+    type: options.transferDateTypeOverrides?.[label] ?? type,
+    fieldId: 2410 + index,
   }));
   const records = (rows, columns) => rows.map((row) =>
     Object.fromEntries(columns.map(({ label, type, fieldId }) => [
@@ -76,6 +98,9 @@ function createBridge(failingFieldId, userRole = "", options = {}) {
   );
   const outputFieldLabels = new Map(
     outputColumns.map(({ label, fieldId }) => [fieldId, label]),
+  );
+  const transferOutputFieldLabels = new Map(
+    transferOutputColumns.map(({ label, fieldId }) => [fieldId, label]),
   );
   let failureUsed = false;
   const context = vm.createContext({
@@ -100,6 +125,14 @@ function createBridge(failingFieldId, userRole = "", options = {}) {
         if (fieldId === 171) return "Test User";
         if (fieldId === 190) return records(inputRows, inputColumns);
         if (fieldId === 211) return records(outputRows, outputColumns);
+        if (fieldId === 234) return records(transferInputRows, transferInputColumns);
+        if (fieldId === 241) return records(transferOutputRows, transferOutputColumns);
+        if (fieldId === 124 && options.employeeWorkprogramRows) {
+          return records(options.employeeWorkprogramRows, [
+            { label: "EmployeeNumber", fieldId: 1241 },
+            { label: "Workprogram", fieldId: 1242 },
+          ]);
+        }
         const startupFields = {
           93: [9301, "EmployeeNumber"],
           186: [187, "EmployeeNumber"],
@@ -121,7 +154,10 @@ function createBridge(failingFieldId, userRole = "", options = {}) {
       },
       async addSet(selector, count) {
         addedSets.push({ ...selector, count });
-        for (let index = 0; index < count; index++) outputRows.push({});
+        const destination = selector.fieldId === 241
+          ? transferOutputRows
+          : outputRows;
+        for (let index = 0; index < count; index++) destination.push({});
         return { success: true };
       },
       async setFieldValues(selector, value) {
@@ -137,18 +173,25 @@ function createBridge(failingFieldId, userRole = "", options = {}) {
           failureUsed = true;
           throw new Error("Write failed");
         }
-        const label = outputFieldLabels.get(selector.fieldId);
+        const label = outputFieldLabels.get(selector.fieldId) ??
+          transferOutputFieldLabels.get(selector.fieldId);
+        const destination = transferOutputFieldLabels.has(selector.fieldId)
+          ? transferOutputRows
+          : outputRows;
         if (options.ignoreClearFieldId === selector.fieldId &&
             (value === "" || (value && (value.dateStr === "" || value.dateStr === "1900-01-01")))) {
           return { success: true };
         }
-        if (label) outputRows[selector.index][label] = value;
+        if (label) destination[selector.index][label] = value;
         return { success: true };
       },
       async deleteSet(selector, ...indices) {
         deletedSets.push({ ...selector, indices });
+        const destination = selector.fieldId === 241
+          ? transferOutputRows
+          : outputRows;
         for (const index of indices.sort((left, right) => right - left)) {
-          outputRows.splice(index, 1);
+          destination.splice(index, 1);
         }
         return { success: true };
       },
@@ -165,8 +208,11 @@ function createBridge(failingFieldId, userRole = "", options = {}) {
     addedSets,
     deletedSets,
     outputRows,
+    transferInputRows,
+    transferOutputRows,
     messageListeners,
     outputColumns,
+    transferOutputColumns,
   };
 }
 
@@ -1075,3 +1121,289 @@ test("message bridge rejects untrusted saves and acknowledges an empty valid sav
   assert.equal(sent.at(-1).origin, origin);
   assert.equal(bridge.writes.length, 0);
 });
+
+test("HR initialization loads transfer groups joined to employee transfer IDs", () => {
+  const bridge = createBridge(undefined, "HR", {
+    inputRows: [{
+      Employee_Number: "100",
+      Request_Status: "Arrived",
+      TransferGroupID: "spring-1",
+    }],
+    transferInputRows: [{
+      TransferGroupID: "spring-1",
+      TransferType: "Spring",
+      Business: "North Farm",
+      Slots: 2,
+      StartDate: "2027-03-01",
+      EndDate: "2027-04-01",
+    }],
+  });
+  const payload = bridge.context.buildInitialDataPackage("HR");
+
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(payload.data.tabs.transfers)),
+    {
+      groups: [{
+        TransferGroupID: "spring-1",
+        TransferType: "Spring",
+        Business: "North Farm",
+        Slots: 2,
+        StartDate: "2027-03-01",
+        EndDate: "2027-04-01",
+      }],
+      assignments: [{
+        Employee_Number: "100",
+        TransferGroupID: "spring-1",
+      }],
+    },
+  );
+})
+
+test("transfer saves write group output rows and employee TransferGroupID links", async () => {
+  const bridge = createBridge(undefined, "HR", {
+    inputRows: [{
+      Employee_Number: "100",
+      Request_Status: "Arrived",
+      TransferGroupID: "",
+    }],
+    employeeWorkprogramRows: [{
+      EmployeeNumber: "100",
+      Workprogram: "Temporary (SAWP-MEX)",
+    }],
+  });
+  const rawChanges = {
+    transfers: {
+      requests: [],
+      groups: [{
+        TransferGroupID: "spring-1",
+        TransferType: "Spring",
+        Business: "North Farm",
+        Slots: 1,
+        StartDate: "2027-03-01",
+        EndDate: "2027-04-01",
+      }],
+      assignments: [{
+        Employee_Number: "100",
+        TransferGroupID: "spring-1",
+      }],
+    },
+  };
+  const { changes } = bridge.context.normalizeSaveComponents({
+    schemaVersion: 3,
+    changes: rawChanges,
+  });
+  const operation = bridge.context.getSaveOperation("transfer-save", changes);
+  const result = await bridge.context.writeSaveComponents(changes, operation);
+
+  assert.equal(result.components.transfers, 2);
+  assert.deepEqual(bridge.addedSets, [
+    { fieldId: 241, count: 1 },
+    { fieldId: 211, count: 1 },
+  ]);
+  assert.deepEqual(bridge.transferOutputRows[1], {
+    TransferGroupID: "spring-1",
+    TransferType: "Spring",
+    Business: "North Farm",
+    Slots: 1,
+    StartDate: "2027-03-01",
+    EndDate: "2027-04-01",
+  });
+  assert.equal(bridge.outputRows[1].TransferGroupID, "spring-1");
+})
+
+test("transfer DateTime fields receive the Laserfiche dateStr value shape", async () => {
+  const bridge = createBridge(undefined, "HR", {
+    transferDateTypeOverrides: {
+      StartDate: "DateTime",
+      EndDate: "DateTime",
+    },
+  });
+  const { changes } = bridge.context.normalizeSaveComponents({
+    schemaVersion: 3,
+    changes: {
+      transfers: {
+        requests: [],
+        groups: [{
+          TransferGroupID: "spring-1",
+          TransferType: "Spring",
+          Business: "North Farm",
+          Slots: 1,
+          StartDate: "2027-03-01",
+          EndDate: "2027-04-01",
+        }],
+        assignments: [],
+      },
+    },
+  });
+  const operation = bridge.context.getSaveOperation("transfer-date-shape", changes);
+  await bridge.context.writeSaveComponents(changes, operation);
+
+  assert.deepEqual(JSON.parse(JSON.stringify(bridge.transferOutputRows[1].StartDate)), {
+    dateStr: "2027-03-01",
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(bridge.transferOutputRows[1].EndDate)), {
+    dateStr: "2027-04-01",
+  });
+})
+
+test("removed input transfer groups are persisted as explicit Deleted tombstones", async () => {
+  const bridge = createBridge(undefined, "HR", {
+    transferInputRows: [{
+      TransferGroupID: "old-group",
+      TransferType: "Season End",
+      Business: "South Farm",
+      Slots: 1,
+      StartDate: "2027-09-01",
+      EndDate: "",
+    }],
+  });
+  const rawChanges = {
+    transfers: {
+      requests: [],
+      groups: [],
+      assignments: [],
+    },
+  };
+  const { changes } = bridge.context.normalizeSaveComponents({
+    schemaVersion: 3,
+    changes: rawChanges,
+  });
+  const operation = bridge.context.getSaveOperation("transfer-delete", changes);
+  await bridge.context.writeSaveComponents(changes, operation);
+
+  assert.equal(bridge.transferOutputRows[1].TransferGroupID, "old-group");
+  assert.equal(bridge.transferOutputRows[1].TransferType, "Deleted");
+})
+
+test("transfer save validation accounts for unchanged employee links", () => {
+  const bridge = createBridge(undefined, "HR", {
+    inputRows: [
+      { Employee_Number: "100", Request_Status: "Arrived", TransferGroupID: "full-group" },
+      { Employee_Number: "101", Request_Status: "Arrived", TransferGroupID: "" },
+    ],
+    employeeWorkprogramRows: [
+      { EmployeeNumber: "100", Workprogram: "Temporary (SAWP-MEX)" },
+      { EmployeeNumber: "101", Workprogram: "Temporary (SAWP-MEX)" },
+    ],
+    transferInputRows: [{
+      TransferGroupID: "full-group",
+      TransferType: "Spring",
+      Business: "North Farm",
+      Slots: 1,
+      StartDate: "2027-03-01",
+      EndDate: "2027-04-01",
+    }],
+  });
+
+  assert.throws(
+    () => bridge.context.normalizeSaveComponents({
+      schemaVersion: 3,
+      changes: {
+        transfers: {
+          requests: [],
+          groups: [{
+            TransferGroupID: "full-group",
+            TransferType: "Spring",
+            Business: "North Farm",
+            Slots: 1,
+            StartDate: "2027-03-01",
+            EndDate: "2027-04-01",
+          }],
+          assignments: [{
+            Employee_Number: "101",
+            TransferGroupID: "full-group",
+          }],
+        },
+      },
+    }),
+    /more assignments than Slots allow/,
+  );
+})
+
+test("transfer save rejects new assignments for employees who are not Arrived SAWP workers", () => {
+  const bridge = createBridge(undefined, "HR", {
+    inputRows: [{ Employee_Number: "101", Request_Status: "Requested" }],
+    employeeWorkprogramRows: [{
+      EmployeeNumber: "101",
+      Workprogram: "Temporary (SAWP-MEX)",
+    }],
+  });
+
+  assert.throws(
+    () => bridge.context.normalizeSaveComponents({
+      schemaVersion: 3,
+      changes: {
+        transfers: {
+          requests: [],
+          groups: [{
+            TransferGroupID: "spring-1",
+            TransferType: "Spring",
+            Business: "North Farm",
+            Slots: 1,
+            StartDate: "2027-03-01",
+            EndDate: "2027-04-01",
+          }],
+          assignments: [{
+            Employee_Number: "101",
+            TransferGroupID: "spring-1",
+          }],
+        },
+      },
+    }),
+    /must be Arrived and have an eligible SAWP Work Program/,
+  );
+})
+
+test("transfer group initialization applies output updates and Deleted tombstones", () => {
+  const bridge = createBridge(undefined, "HR", {
+    transferInputRows: [
+      {
+        TransferGroupID: "edited",
+        TransferType: "Spring",
+        Business: "Old Farm",
+        Slots: 1,
+        StartDate: "2027-03-01",
+        EndDate: "2027-04-01",
+      },
+      {
+        TransferGroupID: "removed",
+        TransferType: "Season End",
+        Business: "South Farm",
+        Slots: 1,
+        StartDate: "2027-09-01",
+        EndDate: "",
+      },
+    ],
+    transferOutputRows: [
+      {
+        TransferGroupID: "edited",
+        TransferType: "Spring",
+        Business: "New Farm",
+        Slots: 2,
+        StartDate: "2027-03-01",
+        EndDate: "2027-04-01",
+      },
+      {
+        TransferGroupID: "removed",
+        TransferType: "Deleted",
+        Business: "",
+        Slots: "",
+        StartDate: "",
+        EndDate: "",
+      },
+    ],
+  });
+  const groups = bridge.context.readTransferGroupRows();
+
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(groups)),
+    [{
+      TransferGroupID: "edited",
+      TransferType: "Spring",
+      Business: "New Farm",
+      Slots: 2,
+      StartDate: "2027-03-01",
+      EndDate: "2027-04-01",
+    }],
+  );
+})

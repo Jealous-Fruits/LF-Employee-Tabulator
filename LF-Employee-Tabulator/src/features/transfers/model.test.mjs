@@ -2,9 +2,13 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   assignTransferWorkerToSlot,
+  buildTransferAssignmentChanges,
+  buildTransferGroups,
   createTransferGroup,
   getArrivedTransferWorkers,
   MAX_TRANSFER_WORKERS_PER_GROUP,
+  transferAssignmentsForGroups,
+  transferGroupSnapshot,
 } from './model.ts'
 
 function makeGroup(id, count = 1) {
@@ -50,4 +54,83 @@ test('a worker can fill only one slot across all transfer groups', () => {
   const unassigned = assignTransferWorkerToSlot(assigned, 'first', 0, '')
   assert.ok(unassigned)
   assert.ok(assignTransferWorkerToSlot(unassigned, 'second', 0, '100'))
+})
+
+test('transfer groups load employee links into their slots', () => {
+  const groups = buildTransferGroups(
+    [{
+      TransferGroupID: 'spring-transfer',
+      TransferType: 'Spring',
+      Business: 'Farm spring-transfer',
+      Slots: '2',
+      StartDate: '2027-03-01',
+      EndDate: '2027-04-01',
+    }],
+    [
+      { Employee_Number: '102', TransferGroupID: 'spring-transfer' },
+      { Employee_Number: '100', TransferGroupID: 'spring-transfer' },
+    ],
+  )
+
+  assert.deepEqual(groups[0].workerNumbers, ['100', '102'])
+})
+
+test('transfer assignment changes clear removed links and assign selected workers', () => {
+  const groups = [makeGroup('second')]
+  groups[0].workerNumbers[0] = '102'
+
+  assert.deepEqual(
+    buildTransferAssignmentChanges(
+      new Map([['100', 'first']]),
+      groups,
+    ),
+    [
+      { Employee_Number: '100', TransferGroupID: '' },
+      { Employee_Number: '102', TransferGroupID: 'second' },
+    ],
+  )
+})
+
+test('unchanged employee links and slot order do not create persistence changes', () => {
+  const first = makeGroup('first', 2)
+  first.workerNumbers = ['100', '']
+  const swapped = { ...first, workerNumbers: ['', '100'] }
+
+  assert.deepEqual(
+    buildTransferAssignmentChanges(new Map([['100', 'first']]), [swapped]),
+    [],
+  )
+  assert.equal(
+    transferGroupSnapshot([first]),
+    transferGroupSnapshot([swapped]),
+  )
+  assert.deepEqual(
+    transferAssignmentsForGroups([swapped]),
+    new Map([['100', 'first']]),
+  )
+})
+
+test('transfer group loading rejects missing groups and excess assignments', () => {
+  const group = {
+    TransferGroupID: 'spring-transfer',
+    TransferType: 'Spring',
+    Business: 'Farm',
+    Slots: '1',
+    StartDate: '2027-03-01',
+    EndDate: '2027-04-01',
+  }
+
+  assert.throws(
+    () => buildTransferGroups([group], [
+      { Employee_Number: '100', TransferGroupID: 'missing' },
+    ]),
+    /unknown TransferGroupID/,
+  )
+  assert.throws(
+    () => buildTransferGroups([group], [
+      { Employee_Number: '100', TransferGroupID: 'spring-transfer' },
+      { Employee_Number: '101', TransferGroupID: 'spring-transfer' },
+    ]),
+    /more assigned workers than Slots/,
+  )
 })

@@ -218,6 +218,9 @@ function buildEmployeeRequestsInitData(data: Record<string, unknown>) {
   const approvals = tabs.approvals && typeof tabs.approvals === 'object'
     ? tabs.approvals as Record<string, unknown>
     : {}
+  const transfers = tabs.transfers && typeof tabs.transfers === 'object'
+    ? tabs.transfers as Record<string, unknown>
+    : {}
   const tableColumns = data.tableColumns
   const role = data.role ?? data.Role
   const userName = String(data.userName ?? '').trim()
@@ -409,6 +412,32 @@ function buildEmployeeRequestsInitData(data: Record<string, unknown>) {
   const flights = Array.isArray(flightInput)
     ? normalizeFormTableRows('flights', flightInput, tableColumns)
     : flightInput
+  const transferGroupInput = transfers.groups
+  if (role === 'HR' && !Array.isArray(transferGroupInput)) {
+    throw new Error('Transfer group data must be an array for HR users.')
+  }
+  const transferGroups = Array.isArray(transferGroupInput)
+    ? normalizeFormTableRows('transferGroups', transferGroupInput, tableColumns)
+    : []
+  const transferAssignmentInput = transfers.assignments
+  if (role === 'HR' && !Array.isArray(transferAssignmentInput)) {
+    throw new Error('Transfer employee assignments must be an array for HR users.')
+  }
+  if (transferAssignmentInput != null && !Array.isArray(transferAssignmentInput)) {
+    throw new Error('Transfer employee assignments must be an array.')
+  }
+  const transferAssignments = Array.isArray(transferAssignmentInput)
+    ? transferAssignmentInput.map((assignment, index) => {
+      if (!assignment || typeof assignment !== 'object' || Array.isArray(assignment)) {
+        throw new Error(`Transfer employee assignment ${index + 1} is invalid.`)
+      }
+      const row = assignment as Record<string, unknown>
+      return {
+        Employee_Number: String(row.Employee_Number ?? '').trim(),
+        TransferGroupID: String(row.TransferGroupID ?? '').trim(),
+      }
+    })
+    : []
   const approvalDetails: Record<string, { Rate: string; Referrer: string }> = {}
   if (role === 'SeniorManager') {
     for (const request of [
@@ -437,6 +466,8 @@ function buildEmployeeRequestsInitData(data: Record<string, unknown>) {
     approvalDetails,
     userName,
     flights,
+    transferGroups,
+    transferAssignments,
     worksites,
   }
 }

@@ -122,8 +122,8 @@ export function TransfersPanel({
             Season End groups for workers leaving our responsibility.
           </p>
           <p className="transfer-draft-notice">
-            These are in-memory drafts only. They do not change Request status
-            or enter Save for Review; saving and loading will be added later.
+            Save groups and employee assignments to the Laserfiche form. Submit
+            the form to finalize them.
           </p>
         </div>
         {workers.length === 0 && (

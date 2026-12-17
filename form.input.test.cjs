@@ -11,14 +11,18 @@ const managementFields = [
   "Flight_Carrier", "Flight_Origin", "Flight_Destination", "Flight_Date",
   "TransferGroupID", "Gender",
 ];
+const transferGroupFields = [
+  "TransferGroupID", "TransferType", "Business", "Slots", "StartDate", "EndDate",
+];
 
 function row(labels, baseId, values = {}) {
   return Object.fromEntries(labels.map((label, index) => [
     label,
     {
       fieldId: baseId + index,
-      componentType: label === "Rate" ? "Number" :
-        ["Requested_Arrival", "Flight_Date"].includes(label) ? "DateTime" : "SingleLine",
+      componentType: label === "Rate" || label === "Slots" ? "Number" :
+        ["Requested_Arrival", "Flight_Date"].includes(label) ? "DateTime" :
+          ["StartDate", "EndDate"].includes(label) ? "Date" : "SingleLine",
       settings: { label },
       data: values[label] ?? "",
     },
@@ -37,6 +41,8 @@ function setup(managementRows) {
     111: [row(["Worksite"], 540)],
     190: managementRows ?? [row(managementFields, 600)],
     211: [row(managementFields, 700)],
+    234: [row(transferGroupFields, 800)],
+    241: [row(transferGroupFields, 900)],
   };
   const context = vm.createContext({
     console: { info() {}, warn() {}, error() {}, debug() {} },

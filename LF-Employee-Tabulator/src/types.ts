@@ -57,9 +57,27 @@ export type SaveComponentKey =
   | 'employeeRequests'
   | 'additionalWorkers'
   | 'approvals'
+  | 'transfers'
 
 export type SaveComponent = { requests: Record<string, unknown>[] }
-export type SaveChanges = Partial<Record<SaveComponentKey, SaveComponent>>
+export type TransferSaveComponent = {
+  requests: []
+  groups: {
+    TransferGroupID: string
+    TransferType: 'Spring' | 'Season End'
+    Business: string
+    Slots: number
+    StartDate: string
+    EndDate: string
+  }[]
+  assignments: {
+    Employee_Number: string
+    TransferGroupID: string
+  }[]
+}
+export type SaveChanges =
+  Partial<Record<Exclude<SaveComponentKey, 'transfers'>, SaveComponent>> &
+  Partial<Record<'transfers', TransferSaveComponent>>
 
 export type RequestChangeSet = {
   type: 'employee-request:save'
@@ -93,6 +111,7 @@ export type PendingOperation =
     workerRowIds: string[]
     approvalDecisionSnapshots: Record<string, ApprovalDecision>
     approvalRateSnapshots: Record<string, string>
+    transferGroups?: import('./features/transfers/model').TransferGroup[]
   }
   | { kind: 'remove-worker'; workerRowId: string }
 

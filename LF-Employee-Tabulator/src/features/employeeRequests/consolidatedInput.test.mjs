@@ -64,6 +64,7 @@ test('consolidated pending workers retain status, details and HR gender', async 
   const payload = {
     role: 'HR',
     tabs: {
+      transfers: { groups: [], assignments: [] },
       employeeRequests: {
         employees: [],
         employeePii: [],
@@ -128,13 +129,16 @@ test('HR employee requests hide Referrer without dropping pending-worker data', 
   assert.equal(referrerColumn.visible, false)
   const data = buildEmployeeRequestsInitData({
     role: 'HR',
-    tabs: { employeeRequests: {
+    tabs: {
+      transfers: { groups: [], assignments: [] },
+      employeeRequests: {
       employees: [],
       flights: [],
       pendingWorkerRequests: [{
         Employee_Number: '-1', Request_Status: 'Requested', Referrer: 'Referral',
       }],
-    } },
+      },
+    },
   })
   const [row] = buildRequestRows(data.employees, data.flights, 'HR')
   assert.equal(row.Referrer, 'Referral')

@@ -101,6 +101,18 @@ const FORM_TABLE_SCHEMAS = {
       },
     ],
   },
+  transferGroups: {
+    name: 'transfer groups table',
+    columns: [
+      { field: 'TransferGroupID' },
+      { field: 'TransferType' },
+      { field: 'Business' },
+      { field: 'Slots' },
+      { field: 'StartDate' },
+      { field: 'EndDate' },
+    ],
+    roles: ['HR'],
+  },
   pendingWorkerRequests: {
     name: 'pending worker request table',
     columns: [
