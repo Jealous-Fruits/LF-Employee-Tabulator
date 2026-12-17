@@ -82,6 +82,7 @@ test('HR can rebook missed flights and reverse or complete return bookings', () 
   assert.equal(isHrEditableRequestStatus('Return Flight Booked'), true)
   assert.deepEqual(allowedRequestStatusTransitions('HR', 'Approved'), [
     'Flight Booked',
+    'Arrived',
     'HR Refusal',
     'Employee Refusal',
   ])
@@ -125,6 +126,6 @@ test('transfer transitions are separate from normal Requests transitions', () =>
   )
   assert.deepEqual(
     allowedRequestStatusTransitions('HR', 'Approved'),
-    ['Flight Booked', 'HR Refusal', 'Employee Refusal'],
+    ['Flight Booked', 'Arrived', 'HR Refusal', 'Employee Refusal'],
   )
 })

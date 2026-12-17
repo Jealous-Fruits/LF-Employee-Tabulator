@@ -146,7 +146,7 @@ The bridge keeps its own allow-list (`TAB_DEFINITIONS` in form.js, keyed by save
   - Arrived ↔ Request Return
   - SeniorManager Approved → Management Refusal
 - HR:
-  - Approved → Flight Booked, HR Refusal, Employee Refusal
+  - Approved → Flight Booked, Arrived, HR Refusal, Employee Refusal
   - Flight Booked → Approved, Arrived, Flight Missed
   - Flight Missed → Approved, Flight Booked, HR Refusal, Employee Refusal
   - Request Return → Return Flight Booked
@@ -212,7 +212,7 @@ The bridge keeps its own allow-list (`TAB_DEFINITIONS` in form.js, keyed by save
 - Entering an unknown number clears those fields for manual entry and registers a new definition.
 - Editing a definition field (carrier, origin, destination, date, or time) **propagates to every grid row with the same flight number** and marks each one dirty.
 - Autocomplete offers only flights later today or in the future.
-- Saving a request as `Arrived` or `Home` clears its flight assignment in output set 211 and, after acknowledgement, in the grid. Staged status changes retain the flight until saved. An existing cleared flight date is written as the `1900-01-01 12:00` placeholder (LF cannot null DateTime); any 1900-01-01 DateTime is treated as blank on read.
+- Saving a request as `Arrived` or `Home` clears its flight assignment in output set 211 and, after acknowledgement, in the grid. Staged status changes retain the flight until saved. An explicitly cleared flight date writes `{ dateStr: "1900-01-01", timeStr: "12:00:00 PM" }` even on new or blank output rows, for the following workflow. Output writes verify the raw placeholder and preserve it for rollback; normal reads treat it as blank.
 - Airline is limited to `AIRLINE_OPTIONS`; existing nonlisted values are preserved.
 
 ### Additional workers

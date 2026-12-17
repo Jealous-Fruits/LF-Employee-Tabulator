@@ -19,7 +19,7 @@ This is the Requests-tab transition policy. Normal Request editing is limited to
 | SeniorManager | Arrived | Request Return |
 | SeniorManager | Request Return | Arrived |
 | SeniorManager | Approved | Management Refusal |
-| HR | Approved | Flight Booked, HR Refusal, Employee Refusal |
+| HR | Approved | Flight Booked, Arrived, HR Refusal, Employee Refusal |
 | HR | Flight Booked | Approved, Arrived, Flight Missed |
 | HR | Flight Missed | Approved, Flight Booked, HR Refusal, Employee Refusal |
 | HR | Request Return | Return Flight Booked |
@@ -45,7 +45,7 @@ Transfers are completed changes of responsibility and are permitted only when Wo
 | HR | Transfer - Returning | Transfer - Not Returning | Expected return cancelled; responsibility remains elsewhere |
 | HR | Approved | Arrived | Authorized incoming summer transfer completed |
 
-`Transfer - Not Returning` is terminal for the current season. Transfer candidates are separate from Requests-tab transitions and are not offered by its status editor. The helper does not authorize or save transfers: the future Transfers tab must verify actual completion, require valid end-date data, and enforce Manager-then-SeniorManager approvals for transfers before the assigned end date. Transfers on or after the assigned end date require no management approvals. Missing or invalid end dates must not bypass approval. Pending proposals do not change Request status. `Approved` → `Arrived` is available only through the incoming-transfer flow, never as an ordinary HR Request transition.
+`Transfer - Not Returning` is terminal for the current season. Transfer candidates are separate from Requests-tab transitions and are not offered by its status editor. The helper does not authorize or save transfers: the future Transfers tab must verify actual completion, require valid end-date data, and enforce Manager-then-SeniorManager approvals for transfers before the assigned end date. Transfers on or after the assigned end date require no management approvals. Missing or invalid end dates must not bypass approval. Pending proposals do not change Request status. HR may also transition directly from `Approved` to `Arrived` in the Requests tab, subject to its normal Work Program restrictions.
 
 Between seasons, an administrator manually backs up and resets operational tables to Blank outside this application. The application does not archive or automatically reset statuses; no terminal status needs a transition to Blank for the next season.
 

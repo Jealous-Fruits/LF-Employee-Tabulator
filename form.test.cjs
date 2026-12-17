@@ -527,7 +527,7 @@ test("negative rates inherited from input are rejected before output writes", as
   assert.deepEqual(bridge.addedSets, []);
 });
 
-test("blank optional numeric and DateTime fields stay blank without sentinel writes", async () => {
+test("explicit blank flight dates write a placeholder while other optional fields stay blank", async () => {
   const bridge = createBridge();
   await bridge.context.appendEmployeeRequestsToOutputTable([{
     Employee_Number: "101",
@@ -538,8 +538,12 @@ test("blank optional numeric and DateTime fields stay blank without sentinel wri
 
   assert.equal(bridge.outputRows[1].Rate, undefined);
   assert.equal(bridge.outputRows[1].Requested_Arrival, undefined);
-  assert.equal(bridge.outputRows[1].Flight_Date, undefined);
-  assert.ok(!bridge.writes.some(({ value }) => value === 0 || value === "1900-01-01"));
+  assert.deepEqual(JSON.parse(JSON.stringify(bridge.outputRows[1].Flight_Date)), {
+    dateStr: "1900-01-01", timeStr: "12:00:00 PM",
+  });
+  assert.ok(bridge.writes.some(({ fieldId, value }) =>
+    fieldId === outputFieldId("Flight_Date") &&
+    value.dateStr === "1900-01-01" && value.timeStr === "12:00:00 PM"));
 });
 
 test("repeated saves clear nonblank numeric and DateTime fields", async () => {
@@ -580,10 +584,13 @@ test("completed travel writes blank flight fields to new and existing output set
     Flight_Date: { dateStr: "2027-01-04", timeStr: "09:00:00 AM" },
   };
   for (const status of ["Arrived", "Home"]) {
-    for (const existing of [false, true]) {
+    for (const existing of ["new", "blank", "flight"]) {
       const bridge = createBridge(undefined, "HR", {
         inputRows: [{ Employee_Number: "100", Request_Status: "Flight Booked", ...flight }],
-        outputRows: existing ? [{ Employee_Number: "100", Request_Status: "Flight Booked", ...flight }] : [],
+        outputRows: existing === "new" ? [] : [{
+          Employee_Number: "100", Request_Status: "Flight Booked",
+          ...(existing === "flight" ? flight : {}),
+        }],
       });
       await bridge.context.appendEmployeeRequestsToOutputTable([{
         Employee_Number: "100", Request_Status: status, Flight_Number: "",
@@ -592,15 +599,46 @@ test("completed travel writes blank flight fields to new and existing output set
       const output = bridge.outputRows[1];
       assert.equal(output.Request_Status, status);
       for (const field of ["Flight_Number", "Flight_Carrier", "Flight_Origin", "Flight_Destination"]) {
-        assert.equal(output[field], "", `${status} ${existing}: ${field}`);
+        assert.equal(output[field] ?? "", "", `${status} ${existing}: ${field}`);
       }
-      if (existing) {
-        assert.deepEqual(JSON.parse(JSON.stringify(output.Flight_Date)), { dateStr: "1900-01-01", timeStr: "12:00:00 PM" });
-      } else {
-        assert.equal(output.Flight_Date, undefined);
-      }
+      assert.deepEqual(JSON.parse(JSON.stringify(output.Flight_Date)), {
+        dateStr: "1900-01-01", timeStr: "12:00:00 PM",
+      });
     }
   }
+});
+
+test("ignored placeholder writes to new or blank output rows fail and roll back", async () => {
+  for (const existing of [false, true]) {
+    const bridge = createBridge(undefined, "HR", {
+      ignoreClearFieldId: outputFieldId("Flight_Date"),
+      outputRows: existing ? [{ Employee_Number: "100", Request_Status: "Flight Booked" }] : [],
+    });
+    await assert.rejects(bridge.context.appendEmployeeRequestsToOutputTable([{
+      Employee_Number: "100", Request_Status: "Arrived", Flight_DateTime: "",
+    }]), /Laserfiche did not clear output field flightdate/);
+    if (existing) {
+      assert.equal(bridge.outputRows[1].Request_Status, "Flight Booked");
+    } else {
+      assert.equal(bridge.outputRows.length, 1);
+    }
+  }
+});
+
+test("failed flight updates restore the stored date placeholder", async () => {
+  const placeholder = { dateStr: "1900-01-01", timeStr: "12:00:00 PM" };
+  const bridge = createBridge(outputFieldId("Flight_Number"), "HR", {
+    failOnce: true,
+    outputRows: [{
+      Employee_Number: "100", Request_Status: "Arrived", Flight_Date: placeholder,
+    }],
+  });
+  await assert.rejects(bridge.context.appendEmployeeRequestsToOutputTable([{
+    Employee_Number: "100", Request_Status: "Return Flight Booked", Flight_Number: "AC456",
+    Flight_DateTime: { dateStr: "2027-01-05", timeStr: "09:00:00 AM" },
+  }]), /Write failed/);
+  assert.deepEqual(JSON.parse(JSON.stringify(bridge.outputRows[1].Flight_Date)), placeholder);
+  assert.equal(bridge.outputRows[1].Request_Status, "Arrived");
 });
 
 test("ignored numeric or DateTime clears fail and roll back other writes", async () => {

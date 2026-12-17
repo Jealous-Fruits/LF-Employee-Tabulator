@@ -35,7 +35,7 @@ const MANAGER_REQUEST_STATUS_TRANSITIONS: Readonly<Record<string, readonly strin
 }
 
 const HR_REQUEST_STATUS_TRANSITIONS: Readonly<Record<string, readonly string[]>> = {
-  Approved: ['Flight Booked', 'HR Refusal', 'Employee Refusal'],
+  Approved: ['Flight Booked', 'Arrived', 'HR Refusal', 'Employee Refusal'],
   'Flight Booked': ['Approved', 'Arrived', 'Flight Missed'],
   'Flight Missed': [
     'Approved',

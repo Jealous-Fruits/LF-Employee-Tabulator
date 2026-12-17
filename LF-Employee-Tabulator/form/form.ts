@@ -121,7 +121,12 @@ function isBlankDateTimePlaceholder(value: unknown): boolean {
   return typeof date === "string" && /^1900-01-01(?:$|[T ])/.test(date.trim());
 }
 
-function toTabulatorData(input: unknown, tableName: string, filterBlankRows = false): TableData {
+function toTabulatorData(
+  input: unknown,
+  tableName: string,
+  filterBlankRows = false,
+  preserveDateTimePlaceholders = false,
+): TableData {
   const records = Array.isArray(input)
     ? input
     : input == null || input === ""
@@ -189,7 +194,7 @@ function toTabulatorData(input: unknown, tableName: string, filterBlankRows = fa
         String(label ?? "") ||
         String(attributeName ?? "") ||
         `Unlabeled_${componentFieldId ?? "column"}`;
-      row[field] = isBlankDateTimePlaceholder(component.data)
+      row[field] = !preserveDateTimePlaceholders && isBlankDateTimePlaceholder(component.data)
         ? ""
         : component.data ?? "";
     }
@@ -485,7 +490,7 @@ function discoverRootFieldMap(rootId: number, table: TableData) {
   return columnsByKey;
 }
 
-function readOutputSetTables() {
+function readOutputSetTables(preserveDateTimePlaceholders = false) {
   const inputTable = toTabulatorData(
     LFForm.getFieldValues({ fieldId: FIELD_IDS.managementInput.table }),
     "managementInput",
@@ -493,6 +498,8 @@ function readOutputSetTables() {
   const outputTable = toTabulatorData(
     LFForm.getFieldValues({ fieldId: OUTPUT_SET_ROOT }),
     "employeeOutput",
+    false,
+    preserveDateTimePlaceholders,
   );
   const schemaFor = (table: TableData) =>
     table.columnMetadata
@@ -1579,7 +1586,7 @@ async function upsertOutputSets(
   if (requests.length === 0) return 0;
 
   const { inputTable, outputTable, inputColumnsByKey, columnsByKey } =
-    readOutputSetTables();
+    readOutputSetTables(true);
   const employeeColumn = columnsByKey.get("employeenumber")!;
   const existingIndexByEmployee = new Map<string, number>();
   for (let index = 0; index < outputTable.rows.length; index++) {
@@ -1731,7 +1738,7 @@ async function upsertOutputSets(
         }
       }
       if (key === "flightdate" && value === "") {
-        if (isNew || isBlankTableValue(existingValue)) continue;
+        if (!requestFieldValue.present && (isNew || isBlankTableValue(existingValue))) continue;
         value = BLANK_DATE_TIME;
         clearing = true;
       } else if (key === "requestedarrival" && value === "") {
@@ -1778,11 +1785,13 @@ async function upsertOutputSets(
     : undefined;
   if (!failure && writeTasks.some((task) => task.clearing)) {
     try {
-      const currentOutput = readOutputSetTables().outputTable;
+      const currentOutput = readOutputSetTables(true).outputTable;
       for (const task of writeTasks.filter((candidate) => candidate.clearing)) {
         const field = currentOutput.columns.find((column) => column.fieldId === task.fieldId);
         const value = field && currentOutput.rows[task.index]?.[field.field];
-        const cleared = task.fieldName === "rate"
+        const cleared = task.fieldName === "flightdate"
+          ? isBlankDateTimePlaceholder(value)
+          : task.fieldName === "rate"
           ? isBlankTableValue(value)
           : value && typeof value === "object"
             ? !String((value as BridgeRow).dateStr ?? "").trim() &&
