@@ -139,7 +139,7 @@ function createBridge(failingFieldId, userRole = "", options = {}) {
         }
         const label = outputFieldLabels.get(selector.fieldId);
         if (options.ignoreClearFieldId === selector.fieldId &&
-            (value === "" || (value && value.dateStr === ""))) {
+            (value === "" || (value && (value.dateStr === "" || value.dateStr === "1900-01-01")))) {
           return { success: true };
         }
         if (label) outputRows[selector.index][label] = value;
@@ -557,11 +557,20 @@ test("repeated saves clear nonblank numeric and DateTime fields", async () => {
     dateStr: "", timeStr: "",
   });
   assert.deepEqual(JSON.parse(JSON.stringify(bridge.outputRows[1].Flight_Date)), {
-    dateStr: "", timeStr: "",
+    dateStr: "1900-01-01", timeStr: "12:00:00 PM",
   });
   const writeCount = bridge.writes.length;
   await bridge.context.appendEmployeeRequestsToOutputTable([clear]);
   assert.equal(bridge.writes.length, writeCount);
+});
+
+test("placeholder flight dates read as blank", () => {
+  const bridge = createBridge(undefined, "HR", { outputRows: [{
+    Employee_Number: "100",
+    Flight_Date: { dateStr: "1900-01-01", timeStr: "12:00:00 PM" },
+  }] });
+  const { outputTable } = bridge.context.readOutputSetTables();
+  assert.equal(outputTable.rows[1].Flight_Date, "");
 });
 
 test("completed travel writes blank flight fields to new and existing output sets", async () => {
@@ -586,7 +595,7 @@ test("completed travel writes blank flight fields to new and existing output set
         assert.equal(output[field], "", `${status} ${existing}: ${field}`);
       }
       if (existing) {
-        assert.deepEqual(JSON.parse(JSON.stringify(output.Flight_Date)), { dateStr: "", timeStr: "" });
+        assert.deepEqual(JSON.parse(JSON.stringify(output.Flight_Date)), { dateStr: "1900-01-01", timeStr: "12:00:00 PM" });
       } else {
         assert.equal(output.Flight_Date, undefined);
       }

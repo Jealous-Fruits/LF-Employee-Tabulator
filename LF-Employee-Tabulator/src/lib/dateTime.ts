@@ -16,7 +16,16 @@ export function inputTimeToLaser(value: string): string {
   return `${String(displayHours).padStart(2, '0')}:${minutes}:00 ${suffix}`
 }
 
+// Laserfiche cannot null a DateTime, so 1900-01-01 is its blank placeholder.
+function isBlankPlaceholder(value: unknown): boolean {
+  const date = value && typeof value === 'object' && 'dateStr' in value
+    ? value.dateStr
+    : value
+  return typeof date === 'string' && /^1900-01-01(?:$|[T ])/.test(date.trim())
+}
+
 export function dateForGrid(value: unknown): string {
+  if (isBlankPlaceholder(value)) return ''
   if (value && typeof value === 'object' && 'dateStr' in value) {
     return String(value.dateStr ?? '')
   }
@@ -24,6 +33,7 @@ export function dateForGrid(value: unknown): string {
 }
 
 export function timeForGrid(value: unknown): string {
+  if (isBlankPlaceholder(value)) return ''
   if (value && typeof value === 'object' && 'timeStr' in value) {
     return laserTimeToInput(String(value.timeStr ?? ''))
   }

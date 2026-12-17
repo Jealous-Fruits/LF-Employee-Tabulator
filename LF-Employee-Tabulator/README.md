@@ -113,7 +113,7 @@ Each input's last discovered child field supplies its change trigger. Set `190` 
 
 Autocomplete suggestions include flights with a future date and flights today only when their time is still ahead; past or undated flights are not suggested. Existing flight data remains available for lookup if a number is entered manually. Selecting an existing flight number fills its carrier, route, and date/time; entering a new number clears those details for manual entry. Date/time values use the LFForm DateTime shape `{ dateStr, timeStr? }`.
 
-Saving a request as `Arrived` or `Home` clears its flight number, carrier, origin, airport, and flight date/time in the output set. Flight details remain available until the save succeeds, so an unsaved status change can be undone.
+Saving a request as `Arrived` or `Home` clears its flight number, carrier, origin, airport, and flight date/time in the output set. Because Laserfiche cannot null an existing DateTime, a cleared flight date is written as the placeholder `1900-01-01 12:00` and any 1900-01-01 date is read back as blank. Flight details remain available until the save succeeds, so an unsaved status change can be undone.
 
 The Airline column is a dropdown with Air Canada, WestJet, Porter Airlines, Air Transat, Flair Airlines, and Canadian North. Existing carrier values outside this list are preserved until changed.
 

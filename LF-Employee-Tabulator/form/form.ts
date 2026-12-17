@@ -111,6 +111,16 @@ function isBlankTableValue(value: unknown): boolean {
   return String(value).trim() === "";
 }
 
+// Laserfiche cannot null a DateTime, so a cleared flight date stores this placeholder.
+const BLANK_DATE_TIME = { dateStr: "1900-01-01", timeStr: "12:00:00 PM" };
+
+function isBlankDateTimePlaceholder(value: unknown): boolean {
+  const date = value && typeof value === "object"
+    ? (value as BridgeRow).dateStr
+    : value;
+  return typeof date === "string" && /^1900-01-01(?:$|[T ])/.test(date.trim());
+}
+
 function toTabulatorData(input: unknown, tableName: string, filterBlankRows = false): TableData {
   const records = Array.isArray(input)
     ? input
@@ -179,7 +189,9 @@ function toTabulatorData(input: unknown, tableName: string, filterBlankRows = fa
         String(label ?? "") ||
         String(attributeName ?? "") ||
         `Unlabeled_${componentFieldId ?? "column"}`;
-      row[field] = component.data ?? "";
+      row[field] = isBlankDateTimePlaceholder(component.data)
+        ? ""
+        : component.data ?? "";
     }
 
     return row;
@@ -1718,10 +1730,11 @@ async function upsertOutputSets(
           clearing = true;
         }
       }
-      if (
-        (key === "requestedarrival" || key === "flightdate") &&
-        value === ""
-      ) {
+      if (key === "flightdate" && value === "") {
+        if (isNew || isBlankTableValue(existingValue)) continue;
+        value = BLANK_DATE_TIME;
+        clearing = true;
+      } else if (key === "requestedarrival" && value === "") {
         if (isNew || isBlankTableValue(existingValue)) continue;
         value = { dateStr: "", timeStr: "" };
         clearing = true;
