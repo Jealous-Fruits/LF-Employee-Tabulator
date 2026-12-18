@@ -102,7 +102,7 @@ export function JoinPanel({ rows, pairs, ready, saving, onPairsChange }: JoinPan
                 value={employeeNumber}
                 onChange={(event) => setEmployeeNumber(event.currentTarget.value)}
                 required
-                size={6}
+                size={3}
                 disabled={!ready || saving}
               >
                 <option value="">Select an employee</option>
@@ -139,7 +139,7 @@ export function JoinPanel({ rows, pairs, ready, saving, onPairsChange }: JoinPan
                 value={anonymousNumber}
                 onChange={(event) => setAnonymousNumber(event.currentTarget.value)}
                 required
-                size={6}
+                size={3}
                 disabled={!ready || saving}
               >
                 <option value="">Select an anonymous record</option>
