@@ -237,7 +237,9 @@ function JoinMergePreview({
 
   return (
     <div className="join-preview">
-      <h4>Columns merged from anonymous record</h4>
+      <p className="join-preview-hint">
+        Highlighted values will be kept. Select the other value in a column to switch.
+      </p>
       {fields.length === 0 ? (
         <p className="transfer-empty">Neither record has values to merge.</p>
       ) : (
@@ -252,47 +254,34 @@ function JoinMergePreview({
               </tr>
             </thead>
             <tbody>
-              <tr>
-                <th scope="row">Real employee</th>
-                {fields.map((field) => (
-                  <td key={field.field}>{field.currentValue || '-'}</td>
-                ))}
-              </tr>
-              <tr>
-                <th scope="row">Anonymous record</th>
-                {fields.map((field) => (
-                  <td key={field.field}>{field.anonymousValue || '-'}</td>
-                ))}
-              </tr>
-              <tr>
-                <th scope="row">Use value from</th>
-                {fields.map((field) => (
-                  <td key={field.field}>
-                    <select
-                      aria-label={`Source for ${field.label}`}
-                      value={field.source}
-                      disabled={disabled || !field.currentValue || !field.anonymousValue}
-                      onChange={(event) => onSourceChange(
-                        field.field,
-                        event.currentTarget.value as 'employee' | 'anonymous',
-                      )}
-                    >
-                      <option value="employee" disabled={!field.currentValue}>
-                        Real employee
-                      </option>
-                      <option value="anonymous" disabled={!field.anonymousValue}>
-                        Anonymous record
-                      </option>
-                    </select>
-                  </td>
-                ))}
-              </tr>
-              <tr>
-                <th scope="row">Merged value</th>
-                {fields.map((field) => (
-                  <td key={field.field}>{field.mergedValue || '-'}</td>
-                ))}
-              </tr>
+              {(['employee', 'anonymous'] as const).map((source) => (
+                <tr key={source}>
+                  <th scope="row">
+                    {source === 'employee' ? 'Real employee' : 'Anonymous record'}
+                  </th>
+                  {fields.map((field) => {
+                    const value = source === 'employee'
+                      ? field.currentValue
+                      : field.anonymousValue
+                    const selected = field.source === source
+                    return (
+                      <td key={field.field}>
+                        <button
+                          type="button"
+                          className={`join-merge-value${selected ? ' is-selected' : ''}`}
+                          aria-label={`Use ${source === 'employee' ? 'real employee' : 'anonymous record'} value for ${field.label}`}
+                          aria-pressed={selected}
+                          disabled={disabled || !field.currentValue || !field.anonymousValue}
+                          onClick={() => onSourceChange(field.field, source)}
+                        >
+                          <span className="join-merge-indicator" aria-hidden="true" />
+                          <span>{value || '-'}</span>
+                        </button>
+                      </td>
+                    )
+                  })}
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>

@@ -136,3 +136,47 @@ test('join requests persist selected merge sources with safe defaults', () => {
   assert.equal(requests[0].Merge_Field_Sources.Phone_Number, 'employee')
   assert.equal(requests[0].Merge_Field_Sources.Role, 'anonymous')
 })
+
+test('join merge renders two directly selectable rows with defaults and locked blanks', async (t) => {
+  const { createElement } = await import('react')
+  const { renderToStaticMarkup } = await import('react-dom/server')
+  const { createServer } = await import('vite')
+  const server = await createServer({
+    configFile: false,
+    server: { middlewareMode: true },
+    appType: 'custom',
+  })
+  t.after(() => server.close())
+  const { JoinPanel } = await server.ssrLoadModule('/src/features/join/JoinPanel.tsx')
+  const pair = { employeeNumber: '100', anonymousNumber: '-200', saved: false }
+  const rows = [
+    {
+      __lfRowId: 'real', Employee_Number: '100',
+      Farm: 'Real Farm', Email: 'real@example.test', Phone_Number: '555-0100',
+    },
+    {
+      __lfRowId: 'anonymous', Employee_Number: '-200',
+      Farm: 'Anonymous Farm', Email: 'anonymous@example.test', Phone_Number: '',
+    },
+  ]
+  const render = (overrides = {}, saving = false) => renderToStaticMarkup(
+    createElement(JoinPanel, {
+      rows, pairs: [{ ...pair, ...overrides }], ready: true, saving,
+      onPairsChange() {},
+    }),
+  )
+  const markup = render()
+  const body = markup.match(/<tbody>([\s\S]*?)<\/tbody>/)[1]
+  assert.equal((body.match(/<tr>/g) ?? []).length, 2)
+  assert.doesNotMatch(body, /<select|Merged value|Use value from/)
+  assert.match(body, /aria-label="Use anonymous record value for Farm" aria-pressed="true"/)
+  assert.match(body, /aria-label="Use real employee value for Email" aria-pressed="true"/)
+  assert.match(body, /aria-label="Use real employee value for Phone number" aria-pressed="true" disabled=""/)
+  assert.match(body, /aria-label="Use anonymous record value for Phone number" aria-pressed="false" disabled=""/)
+  const changed = render({ mergeSources: { Farm: 'employee' } })
+  assert.match(changed, /aria-label="Use real employee value for Farm" aria-pressed="true"/)
+  for (const locked of [render({ saved: true }), render({}, true)]) {
+    assert.match(locked, /aria-label="Use real employee value for Farm" aria-pressed="false" disabled=""/)
+    assert.match(locked, /aria-label="Use anonymous record value for Farm" aria-pressed="true" disabled=""/)
+  }
+})
