@@ -1166,6 +1166,7 @@ test("join saves honor selected real and anonymous field sources", async () => {
       {
         Employee_Number: "100",
         Farm: "Real Farm",
+        Role: "Real Role",
         Email: "real@example.test",
       },
       {
@@ -1185,6 +1186,7 @@ test("join saves honor selected real and anonymous field sources", async () => {
           Anonymous_Employee_Number: "-200",
           Merge_Field_Sources: {
             Farm: "anonymous",
+            Role: "anonymous",
             Email: "employee",
           },
         }],
@@ -1197,6 +1199,7 @@ test("join saves honor selected real and anonymous field sources", async () => {
   assert.equal(result.components.join, 1);
   assert.equal(bridge.outputRows[1].Employee_Number, "100");
   assert.equal(bridge.outputRows[1].Farm, "Anonymous Farm");
+  assert.equal(bridge.outputRows[1].Role, "Real Role");
   assert.equal(bridge.outputRows[1].Email, "real@example.test");
   assert.equal(bridge.outputRows[2].Employee_Number, "-200");
   assert.equal(bridge.outputRows[2].Request_Status, "Join");

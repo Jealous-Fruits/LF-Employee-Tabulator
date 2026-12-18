@@ -525,6 +525,20 @@
   min-width: 150px;
 }
 
+.join-preview-table {
+  min-width: max-content;
+}
+
+.join-preview-table th[scope='row'] {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+}
+
+.join-preview-wrap {
+  max-width: 100%;
+}
+
 .worker-request-intro,
 .worker-empty {
   margin: 0 0 18px;

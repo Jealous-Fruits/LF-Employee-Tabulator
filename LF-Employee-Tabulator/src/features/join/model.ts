@@ -80,10 +80,17 @@ function buildJoinMergePreview(
   if (!anonymous) return []
 
   return JOIN_MERGE_FIELDS.flatMap(({ field, label }) => {
-    const incoming = displayJoinValue(anonymous[field])
-    if (!incoming || isBlankJoinValue(anonymous[field])) return []
-    const current = displayJoinValue(employee?.[field])
-    const source = pair.mergeSources?.[field] ?? defaultJoinMergeSource(field)
+    const anonymousBlank = isBlankJoinValue(anonymous[field])
+    const employeeBlank = isBlankJoinValue(employee?.[field])
+    if (anonymousBlank && employeeBlank) return []
+    const incoming = anonymousBlank ? '' : displayJoinValue(anonymous[field])
+    const current = employeeBlank ? '' : displayJoinValue(employee?.[field])
+    const requestedSource = pair.mergeSources?.[field] ?? defaultJoinMergeSource(field)
+    const source = anonymousBlank
+      ? 'employee'
+      : employeeBlank
+        ? 'anonymous'
+        : requestedSource
     const mergedValue = source === 'employee' ? current : incoming
     return [{
       field,

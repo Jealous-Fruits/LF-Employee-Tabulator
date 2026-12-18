@@ -211,42 +211,60 @@ function JoinMergePreview({
     <div className="join-preview">
       <h4>Columns merged from anonymous record</h4>
       {fields.length === 0 ? (
-        <p className="transfer-empty">The anonymous record has no values to merge.</p>
+        <p className="transfer-empty">Neither record has values to merge.</p>
       ) : (
-        <div className="flight-csv-table-wrap">
+        <div className="flight-csv-table-wrap join-preview-wrap">
           <table className="flight-csv-table join-preview-table">
             <thead>
               <tr>
-                <th>Column</th>
-                <th>Current real value</th>
-                <th>Anonymous value</th>
-                <th>Use value from</th>
-                <th>Merged value</th>
+                <th scope="col">Source</th>
+                {fields.map((field) => (
+                  <th key={field.field} scope="col">{field.label}</th>
+                ))}
               </tr>
             </thead>
             <tbody>
-              {fields.map((field) => (
-                <tr key={field.field}>
-                  <th scope="row">{field.label}</th>
-                  <td>{field.currentValue || '-'}</td>
-                  <td>{field.anonymousValue}</td>
-                  <td>
+              <tr>
+                <th scope="row">Real employee</th>
+                {fields.map((field) => (
+                  <td key={field.field}>{field.currentValue || '-'}</td>
+                ))}
+              </tr>
+              <tr>
+                <th scope="row">Anonymous record</th>
+                {fields.map((field) => (
+                  <td key={field.field}>{field.anonymousValue || '-'}</td>
+                ))}
+              </tr>
+              <tr>
+                <th scope="row">Use value from</th>
+                {fields.map((field) => (
+                  <td key={field.field}>
                     <select
                       aria-label={`Source for ${field.label}`}
                       value={field.source}
-                      disabled={disabled}
+                      disabled={disabled || !field.currentValue || !field.anonymousValue}
                       onChange={(event) => onSourceChange(
                         field.field,
                         event.currentTarget.value as 'employee' | 'anonymous',
                       )}
                     >
-                      <option value="employee">Real employee</option>
-                      <option value="anonymous">Anonymous record</option>
+                      <option value="employee" disabled={!field.currentValue}>
+                        Real employee
+                      </option>
+                      <option value="anonymous" disabled={!field.anonymousValue}>
+                        Anonymous record
+                      </option>
                     </select>
                   </td>
-                  <td>{field.mergedValue || '-'}</td>
-                </tr>
-              ))}
+                ))}
+              </tr>
+              <tr>
+                <th scope="row">Merged value</th>
+                {fields.map((field) => (
+                  <td key={field.field}>{field.mergedValue || '-'}</td>
+                ))}
+              </tr>
             </tbody>
           </table>
         </div>

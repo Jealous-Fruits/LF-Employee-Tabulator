@@ -2741,7 +2741,15 @@ async function writeJoinsToOutputTable(requests: BridgeRow[]) {
       const source = (
         request.Merge_Field_Sources as BridgeRow | undefined
       )?.[requestField] ?? "anonymous";
-      const selected = source === "employee" ? employee : anonymous;
+      const sourceRows = source === "employee"
+        ? [employee, anonymous]
+        : [anonymous, employee];
+      const selected = sourceRows.find((candidate) => {
+        if (!candidate) return false;
+        const candidateValue = candidate.row[candidate.columns.get(key)!.field];
+        return !isBlankTableValue(candidateValue) &&
+          !isBlankDateTimePlaceholder(candidateValue);
+      });
       if (!selected) continue;
       const value = selected.row[selected.columns.get(key)!.field];
       if (isBlankTableValue(value) || isBlankDateTimePlaceholder(value)) continue;

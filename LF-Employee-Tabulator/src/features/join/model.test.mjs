@@ -2,12 +2,13 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { buildJoinMergePreview, buildJoinRequests } from './model.ts'
 
-test('join preview includes only nonblank anonymous merge values', () => {
+test('join preview defaults to the populated value when one source is blank', () => {
   const preview = buildJoinMergePreview([
     {
       __lfRowId: 'real',
       Employee_Number: '100',
       Farm: 'Old Farm',
+      Phone_Number: '555-0100',
       Email: 'real@example.com',
     },
     {
@@ -35,6 +36,14 @@ test('join preview includes only nonblank anonymous merge values', () => {
       anonymousValue: 'New Farm',
       mergedValue: 'New Farm',
       source: 'anonymous',
+    },
+    {
+      field: 'Phone_Number',
+      label: 'Phone number',
+      currentValue: '555-0100',
+      anonymousValue: '',
+      mergedValue: '555-0100',
+      source: 'employee',
     },
     {
       field: 'Email',
