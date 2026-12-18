@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { buildJoinCandidates } from './model'
+import { buildJoinCandidates, buildJoinMergePreview } from './model'
 import type { JoinCandidate, JoinPair } from './model'
 import type { EmployeeRow } from '../../types'
 
@@ -167,11 +167,90 @@ export function JoinPanel({ rows, pairs, ready, saving, onPairsChange }: JoinPan
                     )}
                   </div>
                 </header>
+                <JoinMergePreview
+                  rows={rows}
+                  pair={pair}
+                  disabled={saving || pair.saved}
+                  onSourceChange={(field, source) => onPairsChange(
+                    pairs.map((candidate) =>
+                      candidate === pair
+                        ? {
+                          ...candidate,
+                          mergeSources: {
+                            ...candidate.mergeSources,
+                            [field]: source,
+                          },
+                        }
+                        : candidate,
+                    ),
+                  )}
+                />
               </article>
             ))}
           </div>
         )}
       </div>
+    </div>
+  )
+}
+
+function JoinMergePreview({
+  rows,
+  pair,
+  disabled,
+  onSourceChange,
+}: {
+  rows: EmployeeRow[]
+  pair: JoinPair
+  disabled: boolean
+  onSourceChange: (field: string, source: 'employee' | 'anonymous') => void
+}) {
+  const fields = buildJoinMergePreview(rows, pair)
+
+  return (
+    <div className="join-preview">
+      <h4>Columns merged from anonymous record</h4>
+      {fields.length === 0 ? (
+        <p className="transfer-empty">The anonymous record has no values to merge.</p>
+      ) : (
+        <div className="flight-csv-table-wrap">
+          <table className="flight-csv-table join-preview-table">
+            <thead>
+              <tr>
+                <th>Column</th>
+                <th>Current real value</th>
+                <th>Anonymous value</th>
+                <th>Use value from</th>
+                <th>Merged value</th>
+              </tr>
+            </thead>
+            <tbody>
+              {fields.map((field) => (
+                <tr key={field.field}>
+                  <th scope="row">{field.label}</th>
+                  <td>{field.currentValue || '-'}</td>
+                  <td>{field.anonymousValue}</td>
+                  <td>
+                    <select
+                      aria-label={`Source for ${field.label}`}
+                      value={field.source}
+                      disabled={disabled}
+                      onChange={(event) => onSourceChange(
+                        field.field,
+                        event.currentTarget.value as 'employee' | 'anonymous',
+                      )}
+                    >
+                      <option value="employee">Real employee</option>
+                      <option value="anonymous">Anonymous record</option>
+                    </select>
+                  </td>
+                  <td>{field.mergedValue || '-'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   )
 }

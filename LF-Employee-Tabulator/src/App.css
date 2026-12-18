@@ -503,6 +503,28 @@
   white-space: nowrap;
 }
 
+.join-preview {
+  border-top: 1px solid #e2e8f0;
+  margin-top: 16px;
+  padding-top: 16px;
+}
+
+.join-preview h4 {
+  margin: 0 0 12px;
+}
+
+.join-preview-table th[scope='row'] {
+  position: static;
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+  font-weight: 600;
+}
+
+.join-preview-table select {
+  min-width: 150px;
+}
+
 .worker-request-intro,
 .worker-empty {
   margin: 0 0 18px;

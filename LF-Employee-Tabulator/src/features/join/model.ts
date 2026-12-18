@@ -3,12 +3,97 @@ import type { EmployeeRow } from '../../types'
 type JoinPair = {
   employeeNumber: string
   anonymousNumber: string
+  mergeSources?: Record<string, JoinMergeSource>
   saved: boolean
 }
 
 type JoinCandidate = {
   employeeNumber: string
   label: string
+}
+
+type JoinMergeField = {
+  field: string
+  label: string
+}
+
+type JoinMergePreview = {
+  field: string
+  label: string
+  currentValue: string
+  anonymousValue: string
+  mergedValue: string
+  source: JoinMergeSource
+}
+
+type JoinMergeSource = 'employee' | 'anonymous'
+
+const JOIN_MERGE_FIELDS: JoinMergeField[] = [
+  { field: 'Requester', label: 'Requester' },
+  { field: 'Referrer', label: 'Referrer' },
+  { field: 'Requested_WorkProgram', label: 'Requested work program' },
+  { field: 'Farm', label: 'Farm' },
+  { field: 'Role', label: 'Role' },
+  { field: 'Rate', label: 'Rate' },
+  { field: 'Requested_Arrival', label: 'Requested arrival' },
+  { field: 'Phone_Number', label: 'Phone number' },
+  { field: 'Email', label: 'Email' },
+  { field: 'Flight_Number', label: 'Flight number' },
+  { field: 'Flight_Carrier', label: 'Flight carrier' },
+  { field: 'Flight_Origin', label: 'Flight origin' },
+  { field: 'Flight_Destination', label: 'Flight destination' },
+  { field: 'Flight_Date', label: 'Flight date' },
+  { field: 'TransferGroupID', label: 'Transfer group' },
+  { field: 'Gender', label: 'Gender' },
+]
+
+function displayJoinValue(value: unknown): string {
+  if (value === null || value === undefined) return ''
+  if (typeof value !== 'object') return String(value).trim()
+  const dateValue = value as Record<string, unknown>
+  const date = String(dateValue.dateStr ?? '').trim()
+  const time = String(dateValue.timeStr ?? '').trim()
+  return [date, time].filter(Boolean).join(' ')
+}
+
+function isBlankJoinValue(value: unknown): boolean {
+  const text = displayJoinValue(value)
+  return !text || /^1900-01-01(?:$|[T ])/i.test(text)
+}
+
+function defaultJoinMergeSource(field: string): JoinMergeSource {
+  return field === 'Phone_Number' || field === 'Email' || field === 'Gender'
+    ? 'employee'
+    : 'anonymous'
+}
+
+function buildJoinMergePreview(
+  rows: EmployeeRow[],
+  pair: JoinPair,
+): JoinMergePreview[] {
+  const employee = rows.find(
+    (row) => String(row.Employee_Number ?? '').trim() === pair.employeeNumber,
+  )
+  const anonymous = rows.find(
+    (row) => String(row.Employee_Number ?? '').trim() === pair.anonymousNumber,
+  )
+  if (!anonymous) return []
+
+  return JOIN_MERGE_FIELDS.flatMap(({ field, label }) => {
+    const incoming = displayJoinValue(anonymous[field])
+    if (!incoming || isBlankJoinValue(anonymous[field])) return []
+    const current = displayJoinValue(employee?.[field])
+    const source = pair.mergeSources?.[field] ?? defaultJoinMergeSource(field)
+    const mergedValue = source === 'employee' ? current : incoming
+    return [{
+      field,
+      label,
+      currentValue: current,
+      anonymousValue: incoming,
+      mergedValue,
+      source,
+    }]
+  })
 }
 
 function candidateLabel(row: EmployeeRow, employeeNumber: string): string {
@@ -49,9 +134,15 @@ function buildJoinCandidates(rows: EmployeeRow[], pairs: JoinPair[]) {
 function buildJoinRequests(pairs: JoinPair[]) {
   return pairs
     .filter((pair) => !pair.saved)
-    .map(({ employeeNumber, anonymousNumber }) => ({
+    .map(({ employeeNumber, anonymousNumber, mergeSources }) => ({
       Employee_Number: employeeNumber,
       Anonymous_Employee_Number: anonymousNumber,
+      Merge_Field_Sources: Object.fromEntries(
+        JOIN_MERGE_FIELDS.map(({ field }) => [
+          field,
+          mergeSources?.[field] ?? defaultJoinMergeSource(field),
+        ]),
+      ),
     }))
 }
 
@@ -59,5 +150,18 @@ function unsavedJoinCount(pairs: JoinPair[]): number {
   return pairs.filter((pair) => !pair.saved).length
 }
 
-export { buildJoinCandidates, buildJoinRequests, unsavedJoinCount }
-export type { JoinCandidate, JoinPair }
+export {
+  buildJoinCandidates,
+  buildJoinMergePreview,
+  buildJoinRequests,
+  defaultJoinMergeSource,
+  JOIN_MERGE_FIELDS,
+  unsavedJoinCount,
+}
+export type {
+  JoinCandidate,
+  JoinMergeField,
+  JoinMergePreview,
+  JoinMergeSource,
+  JoinPair,
+}

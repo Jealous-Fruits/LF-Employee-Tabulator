@@ -64,6 +64,8 @@ const TRANSFER_GROUP_COLUMNS = [
 ] as const;
 const TRANSFER_GROUP_TYPES = ["Spring", "Season End"] as const;
 const DELETED_TRANSFER_TYPE = "Deleted";
+const RETURNING_TRANSFER_STATUS = "Transfer - Returning";
+const NOT_RETURNING_TRANSFER_STATUS = "Transfer - Not Returning";
 const MAX_TRANSFER_WORKERS_PER_GROUP = 100;
 const INIT_SCHEMA_VERSION = 3;
 const SAVE_SCHEMA_VERSION = 3;
@@ -1333,9 +1335,34 @@ function normalizeSaveRequest(
         `Join ${index + 1} requires a negative integer Anonymous_Employee_Number.`,
       );
     }
+    const mergeSources = request.Merge_Field_Sources;
+    if (
+      mergeSources !== undefined &&
+      (
+        !mergeSources ||
+        typeof mergeSources !== "object" ||
+        Array.isArray(mergeSources)
+      )
+    ) {
+      throw new Error(`Join ${index + 1} Merge_Field_Sources must be an object.`);
+    }
+    const allowedFields = new Set(Object.values(JOIN_MERGE_FIELDS));
+    const normalizedMergeSources: Record<string, string> = {};
+    for (const [field, source] of Object.entries(mergeSources ?? {})) {
+      if (!allowedFields.has(field)) {
+        throw new Error(`Join ${index + 1} has unsupported merge field ${field}.`);
+      }
+      if (source !== "employee" && source !== "anonymous") {
+        throw new Error(
+          `Join ${index + 1} source for ${field} must be employee or anonymous.`,
+        );
+      }
+      normalizedMergeSources[field] = source;
+    }
     return {
       Employee_Number: employeeNumber,
       Anonymous_Employee_Number: anonymousNumber,
+      Merge_Field_Sources: normalizedMergeSources,
     };
   }
   if (component === "approvals") {
@@ -1547,7 +1574,17 @@ function normalizeTransferChanges(component: {
         `Employee ${employeeNumber} references unknown TransferGroupID ${groupId}.`,
       );
     }
-    return { Employee_Number: employeeNumber, TransferGroupID: groupId };
+    const group = groupId ? groupsById.get(groupId) : undefined;
+    const requestStatus = groupId
+      ? String(group?.TransferType) === "Spring"
+        ? RETURNING_TRANSFER_STATUS
+        : NOT_RETURNING_TRANSFER_STATUS
+      : "Arrived";
+    return {
+      Employee_Number: employeeNumber,
+      TransferGroupID: groupId,
+      Request_Status: requestStatus,
+    };
   });
   const assignedEmployeeNumbers = new Set<string>();
   const assignedSlotsByGroup = new Map<string, number>();
@@ -2682,6 +2719,7 @@ async function writeJoinsToOutputTable(requests: BridgeRow[]) {
   for (const request of requests) {
     const employeeNumber = String(request.Employee_Number);
     const anonymousNumber = String(request.Anonymous_Employee_Number);
+    const employee = sourceRowFor(employeeNumber);
     const anonymous = sourceRowFor(anonymousNumber);
     if (!anonymous) {
       throw new Error(
@@ -2700,7 +2738,12 @@ async function writeJoinsToOutputTable(requests: BridgeRow[]) {
       Request_Status: JOIN_REQUEST_STATUS,
     };
     for (const [key, requestField] of Object.entries(JOIN_MERGE_FIELDS)) {
-      const value = anonymous.row[anonymous.columns.get(key)!.field];
+      const source = (
+        request.Merge_Field_Sources as BridgeRow | undefined
+      )?.[requestField] ?? "anonymous";
+      const selected = source === "employee" ? employee : anonymous;
+      if (!selected) continue;
+      const value = selected.row[selected.columns.get(key)!.field];
       if (isBlankTableValue(value) || isBlankDateTimePlaceholder(value)) continue;
       merged[requestField] =
         key === "requestedarrival" || key === "flightdate"

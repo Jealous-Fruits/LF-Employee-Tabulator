@@ -8,7 +8,7 @@
     "build": "tsc -b && vite build",
     "build:form": "tsc --project form/tsconfig.json && node form/build.mjs",
     "lint": "eslint .",
-    "test": "node --experimental-strip-types --test src/process/requestStatus.test.mjs src/features/transfers/model.test.mjs src/config/formTables.test.mjs src/features/employeeRequests/consolidatedInput.test.mjs",
+    "test": "node --experimental-strip-types --test src/process/requestStatus.test.mjs src/features/transfers/model.test.mjs src/features/join/model.test.mjs src/config/formTables.test.mjs src/features/employeeRequests/consolidatedInput.test.mjs",
     "test:request-status": "node --experimental-strip-types --test src/process/requestStatus.test.mjs",
     "preview": "vite preview"
   },

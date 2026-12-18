@@ -1160,6 +1160,48 @@ test("HR initialization loads transfer groups joined to employee transfer IDs", 
   );
 })
 
+test("join saves honor selected real and anonymous field sources", async () => {
+  const bridge = createBridge(undefined, "HR", {
+    inputRows: [
+      {
+        Employee_Number: "100",
+        Farm: "Real Farm",
+        Email: "real@example.test",
+      },
+      {
+        Employee_Number: "-200",
+        Request_Status: "Requested",
+        Farm: "Anonymous Farm",
+        Email: "anonymous@example.test",
+      },
+    ],
+  });
+  const { changes } = bridge.context.normalizeSaveComponents({
+    schemaVersion: 3,
+    changes: {
+      join: {
+        requests: [{
+          Employee_Number: "100",
+          Anonymous_Employee_Number: "-200",
+          Merge_Field_Sources: {
+            Farm: "anonymous",
+            Email: "employee",
+          },
+        }],
+      },
+    },
+  });
+  const operation = bridge.context.getSaveOperation("join-save", changes);
+  const result = await bridge.context.writeSaveComponents(changes, operation);
+
+  assert.equal(result.components.join, 1);
+  assert.equal(bridge.outputRows[1].Employee_Number, "100");
+  assert.equal(bridge.outputRows[1].Farm, "Anonymous Farm");
+  assert.equal(bridge.outputRows[1].Email, "real@example.test");
+  assert.equal(bridge.outputRows[2].Employee_Number, "-200");
+  assert.equal(bridge.outputRows[2].Request_Status, "Join");
+});
+
 test("transfer saves write group output rows and employee TransferGroupID links", async () => {
   const bridge = createBridge(undefined, "HR", {
     actionedSections: ["Flight"],
@@ -1216,7 +1258,45 @@ test("transfer saves write group output rows and employee TransferGroupID links"
     EndDate: "2027-04-01",
   });
   assert.equal(bridge.outputRows[1].TransferGroupID, "spring-1");
+  assert.equal(bridge.outputRows[1].Request_Status, "Transfer - Returning");
 })
+
+test("Season End assignments set Not Returning status and removals restore Arrived", async () => {
+  const bridge = createBridge(undefined, "HR", {
+    inputRows: [
+      { Employee_Number: "100", Request_Status: "Arrived", TransferGroupID: "season-1" },
+      { Employee_Number: "101", Request_Status: "Arrived", TransferGroupID: "" },
+    ],
+  });
+  const changes = {
+    transfers: {
+      requests: [],
+      groups: [{
+        TransferGroupID: "season-1",
+        TransferType: "Season End",
+        Business: "North Farm",
+        Slots: 2,
+        StartDate: "2027-09-01",
+        EndDate: "",
+      }],
+      assignments: [
+        { Employee_Number: "100", TransferGroupID: "season-1" },
+        { Employee_Number: "101", TransferGroupID: "" },
+      ],
+    },
+  };
+  const normalized = bridge.context.normalizeSaveComponents({
+    schemaVersion: 3,
+    changes,
+  });
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(normalized.changes.transfers.assignments)),
+    [
+      { Employee_Number: "100", TransferGroupID: "season-1", Request_Status: "Transfer - Not Returning" },
+      { Employee_Number: "101", TransferGroupID: "", Request_Status: "Arrived" },
+    ],
+  );
+});
 
 test("transfer DateTime fields receive the Laserfiche dateStr value shape", async () => {
   const bridge = createBridge(undefined, "HR", {
