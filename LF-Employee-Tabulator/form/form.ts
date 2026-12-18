@@ -626,20 +626,7 @@ function readTransferEligibleEmployeeNumbers() {
     }
   }
 
-  const workProgramsByEmployee = new Map<string, string>();
-  for (const row of readEmployeeWorkprogramRows()) {
-    const employeeNumber = tableFieldText(
-      Object.entries(row).find(([field]) =>
-        outputLabelKey(field) === "employeenumber",
-      )?.[1],
-    );
-    const workProgram = tableFieldText(
-      Object.entries(row).find(([field]) =>
-        outputLabelKey(field) === "workprogram",
-      )?.[1],
-    );
-    if (employeeNumber) workProgramsByEmployee.set(employeeNumber, workProgram);
-  }
+  const workProgramsByEmployee = readEmployeeWorkprogramsByEmployee();
   return new Set(
     [...requestStatuses]
       .filter(([employeeNumber, requestStatus]) => {
@@ -703,6 +690,24 @@ function readEmployeeWorkprogramRows() {
     fieldId: FIELD_IDS.employeeWorkprograms.table,
   });
   return toTabulatorData(rawValues, "employeeWorkprograms", true).rows;
+}
+
+function readEmployeeWorkprogramsByEmployee() {
+  const workProgramsByEmployee = new Map<string, string>();
+  for (const row of readEmployeeWorkprogramRows()) {
+    const employeeNumber = tableFieldText(
+      Object.entries(row).find(([field]) =>
+        outputLabelKey(field) === "employeenumber",
+      )?.[1],
+    );
+    const workProgram = tableFieldText(
+      Object.entries(row).find(([field]) =>
+        outputLabelKey(field) === "workprogram",
+      )?.[1],
+    );
+    if (employeeNumber) workProgramsByEmployee.set(employeeNumber, workProgram);
+  }
+  return workProgramsByEmployee;
 }
 
 const OUTPUT_FIELD_KEYS = [
@@ -2700,19 +2705,39 @@ async function writeJoinsToOutputTable(requests: BridgeRow[]) {
 
   const { inputTable, outputTable, inputColumnsByKey, columnsByKey } =
     readOutputSetTables(true);
+  const workProgramsByEmployee = readEmployeeWorkprogramsByEmployee();
   const sourceRowFor = (employeeNumber: string) => {
     const outputRow = outputTable.rows.find(
       (row) =>
         tableFieldText(row[columnsByKey.get("employeenumber")!.field]) ===
         employeeNumber,
     );
-    if (outputRow) return { row: outputRow, columns: columnsByKey };
     const inputRow = inputTable.rows.find(
       (row) =>
         tableFieldText(row[inputColumnsByKey.get("employeenumber")!.field]) ===
         employeeNumber,
     );
-    return inputRow ? { row: inputRow, columns: inputColumnsByKey } : null;
+    const source = outputRow
+      ? { row: outputRow, columns: columnsByKey }
+      : inputRow ? { row: inputRow, columns: inputColumnsByKey } : null;
+    const workProgram = workProgramsByEmployee.get(employeeNumber);
+    if (
+      Number(employeeNumber) >= 0 && workProgram &&
+      (!source || isBlankTableValue(
+        source.row[source.columns.get("requestedworkprogram")!.field],
+      ))
+    ) {
+      const columns = source?.columns ?? inputColumnsByKey;
+      return {
+        row: {
+          ...source?.row,
+          [columns.get("employeenumber")!.field]: employeeNumber,
+          [columns.get("requestedworkprogram")!.field]: workProgram,
+        },
+        columns,
+      };
+    }
+    return source;
   };
 
   const upserts: BridgeRow[] = [];

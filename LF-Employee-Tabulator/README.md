@@ -127,6 +127,8 @@ The bridge updates the non-user-facing Sections Actioned checkbox (`150`) after 
 
 Merge previews have only Real employee and Anonymous record rows. Click a value to keep it; the selected value is highlighted. When only one side has a value, it is selected automatically and cannot be toggled to blank. Saved joins and joins being saved cannot be changed.
 
+Work program and flight details can be selected in the same way. Work program uses the requested program when present, otherwise the employee's existing program. Flight dates include the time and retain each employee's own itinerary, even when two records share a flight number.
+
 The HR Join selectors search all available records by employee number or name (case/accent insensitive, with name words in any order). Exact employee-number matches appear first, including anonymous numbers entered with or without the minus sign. Select a result explicitly on each side before adding the join; editing a search clears its previous selection. If more than 200 records match, narrow the search to see additional results.
 
 **Employee management sets:** Both input `190` and output `211` expose the same labels and field types. They include Employee_Number, Request_Status, Requester, Referrer, Requested_WorkProgram, Farm, Role, Rate, Requested_Arrival, First_Name, Last_Name, Phone_Number, Email, Flight_Number, Flight_Carrier, Flight_Origin, Flight_Destination, Flight_Date, TransferGroupID, and Gender. `Rate` is Number; `Requested_Arrival` and `Flight_Date` are DateTime; the remaining fields are text. The application must use the employee's actual Work Program from table `124`, not Requested_WorkProgram, for existing-employee eligibility.

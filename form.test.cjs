@@ -1205,6 +1205,60 @@ test("join saves honor selected real and anonymous field sources", async () => {
   assert.equal(bridge.outputRows[2].Request_Status, "Join");
 });
 
+test("join saves selected work programs and flights including real employee work-program fallback", async () => {
+  for (const source of ["employee", "anonymous"]) {
+    const bridge = createBridge(undefined, "HR", {
+      employeeWorkprogramRows: [{
+        EmployeeNumber: "100",
+        Workprogram: "Canadian",
+      }],
+      inputRows: [
+        {
+          Employee_Number: "100",
+          Requested_WorkProgram: "",
+          Flight_Number: "AC100",
+          Flight_Carrier: "Air Canada",
+          Flight_Date: { dateStr: "2027-03-01", timeStr: "09:30:00 AM" },
+        },
+        {
+          Employee_Number: "-200",
+          Requested_WorkProgram: "LMIA",
+          Flight_Number: "WS200",
+          Flight_Carrier: "WestJet",
+          Flight_Date: { dateStr: "2027-04-02", timeStr: "11:45:00 AM" },
+        },
+      ],
+    });
+    const { changes } = bridge.context.normalizeSaveComponents({
+      schemaVersion: 3,
+      changes: {
+        join: {
+          requests: [{
+            Employee_Number: "100",
+            Anonymous_Employee_Number: "-200",
+            Merge_Field_Sources: {
+              Requested_WorkProgram: source,
+              Flight_Number: source,
+              Flight_Carrier: source,
+              Flight_DateTime: source,
+            },
+          }],
+        },
+      },
+    });
+    const operation = bridge.context.getSaveOperation(`join-flight-${source}`, changes);
+    await bridge.context.writeSaveComponents(changes, operation);
+    const real = bridge.outputRows.find((row) => row.Employee_Number === "100");
+    const useEmployee = source === "employee";
+    assert.equal(real.Requested_WorkProgram, useEmployee ? "Canadian" : "LMIA");
+    assert.equal(real.Flight_Number, useEmployee ? "AC100" : "WS200");
+    assert.equal(real.Flight_Carrier, useEmployee ? "Air Canada" : "WestJet");
+    assert.equal(real.Flight_Date.dateStr, useEmployee ? "2027-03-01" : "2027-04-02");
+    assert.equal(real.Flight_Date.timeStr, useEmployee ? "09:30:00 AM" : "11:45:00 AM");
+    assert.equal(real.Request_Status, "Join");
+  }
+});
+
 test("transfer saves write group output rows and employee TransferGroupID links", async () => {
   const bridge = createBridge(undefined, "HR", {
     actionedSections: ["Flight"],

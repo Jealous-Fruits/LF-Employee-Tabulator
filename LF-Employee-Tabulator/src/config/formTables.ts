@@ -90,6 +90,11 @@ const FORM_TABLE_SCHEMAS = {
       { field: 'Role', optional: true },
       { field: 'Requester', optional: true },
       { field: 'Rate', optional: true },
+      {
+        field: 'Requested_WorkProgram',
+        labels: ['Requested_WorkProgra'],
+        optional: true,
+      },
     ],
   },
   worksites: {

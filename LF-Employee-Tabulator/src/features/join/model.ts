@@ -31,7 +31,7 @@ type JoinMergeSource = 'employee' | 'anonymous'
 const JOIN_MERGE_FIELDS: JoinMergeField[] = [
   { field: 'Requester', label: 'Requester' },
   { field: 'Referrer', label: 'Referrer' },
-  { field: 'Requested_WorkProgram', label: 'Requested work program' },
+  { field: 'Requested_WorkProgram', label: 'Work program' },
   { field: 'Farm', label: 'Farm' },
   { field: 'Role', label: 'Role' },
   { field: 'Rate', label: 'Rate' },
@@ -67,6 +67,23 @@ function defaultJoinMergeSource(field: string): JoinMergeSource {
     : 'anonymous'
 }
 
+function joinFieldValue(row: EmployeeRow | undefined, field: string): unknown {
+  if (field === 'Requested_WorkProgram') {
+    return [row?.Requested_WorkProgram, row?.Workprogram, row?.WorkProgram]
+      .find((value) => !isBlankJoinValue(value))
+  }
+  const value = field.startsWith('Flight_')
+    ? row?.__joinFlight?.[field] ?? row?.[field]
+    : row?.[field]
+  if (field === 'Flight_Date' && typeof value === 'string') {
+    return {
+      dateStr: value,
+      timeStr: row?.__joinFlight?.Flight_Time ?? row?.Flight_Time,
+    }
+  }
+  return value
+}
+
 function buildJoinMergePreview(
   rows: EmployeeRow[],
   pair: JoinPair,
@@ -80,11 +97,13 @@ function buildJoinMergePreview(
   if (!anonymous) return []
 
   return JOIN_MERGE_FIELDS.flatMap(({ field, label }) => {
-    const anonymousBlank = isBlankJoinValue(anonymous[field])
-    const employeeBlank = isBlankJoinValue(employee?.[field])
+    const anonymousValue = joinFieldValue(anonymous, field)
+    const employeeValue = joinFieldValue(employee, field)
+    const anonymousBlank = isBlankJoinValue(anonymousValue)
+    const employeeBlank = isBlankJoinValue(employeeValue)
     if (anonymousBlank && employeeBlank) return []
-    const incoming = anonymousBlank ? '' : displayJoinValue(anonymous[field])
-    const current = employeeBlank ? '' : displayJoinValue(employee?.[field])
+    const incoming = anonymousBlank ? '' : displayJoinValue(anonymousValue)
+    const current = employeeBlank ? '' : displayJoinValue(employeeValue)
     const requestedSource = pair.mergeSources?.[field] ?? defaultJoinMergeSource(field)
     const source = anonymousBlank
       ? 'employee'
@@ -175,7 +194,7 @@ function buildJoinRequests(pairs: JoinPair[]) {
       Anonymous_Employee_Number: anonymousNumber,
       Merge_Field_Sources: Object.fromEntries(
         JOIN_MERGE_FIELDS.map(({ field }) => [
-          field,
+          field === 'Flight_Date' ? 'Flight_DateTime' : field,
           mergeSources?.[field] ?? defaultJoinMergeSource(field),
         ]),
       ),

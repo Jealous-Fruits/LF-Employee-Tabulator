@@ -4,6 +4,7 @@ export type EmployeeRow = Record<string, unknown> & {
   __lfRowId: string
   __originalRequestStatus?: string
   __originalRequester?: string
+  __joinFlight?: Record<string, unknown>
 }
 
 export type RequestRow = EmployeeRow & {

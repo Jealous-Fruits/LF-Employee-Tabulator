@@ -135,6 +135,53 @@ test('join requests persist selected merge sources with safe defaults', () => {
   assert.equal(requests[0].Merge_Field_Sources.Email, 'anonymous')
   assert.equal(requests[0].Merge_Field_Sources.Phone_Number, 'employee')
   assert.equal(requests[0].Merge_Field_Sources.Role, 'anonymous')
+  assert.equal(requests[0].Merge_Field_Sources.Flight_DateTime, 'anonymous')
+  assert.equal(Object.hasOwn(requests[0].Merge_Field_Sources, 'Flight_Date'), false)
+})
+
+test('join preserves selectable work programs and each employee flight through grid normalization', async (t) => {
+  const { createServer } = await import('vite')
+  const server = await createServer({
+    configFile: false,
+    server: { middlewareMode: true, hmr: false },
+    appType: 'custom',
+  })
+  t.after(() => server.close())
+  const { buildRequestRows } = await server.ssrLoadModule('/src/features/employeeRequests/data.ts')
+  const rows = buildRequestRows([
+    { Employee_Number: '100', Workprogram: 'Canadian' },
+    { Employee_Number: '-200', WorkProgram: 'Temporary (SAWP-MEX)' },
+  ], [
+    {
+      Employee_Number: '100', Request_Status: 'Flight Booked',
+      Requested_WorkProgram: '', Flight_Number: 'AC100',
+      Flight_Date: { dateStr: '2027-03-01', timeStr: '09:30:00 AM' },
+    },
+    {
+      Employee_Number: '-200', Request_Status: 'Flight Booked',
+      Requested_WorkProgram: 'LMIA', Flight_Number: 'AC100',
+      Flight_Date: { dateStr: '2027-04-02', timeStr: '11:45:00 AM' },
+    },
+  ], 'HR')
+  const pair = { employeeNumber: '100', anonymousNumber: '-200', saved: false }
+  const preview = buildJoinMergePreview(rows, pair)
+  const program = preview.find(({ field }) => field === 'Requested_WorkProgram')
+  assert.equal(program.currentValue, 'Canadian')
+  assert.equal(program.anonymousValue, 'LMIA')
+  assert.equal(program.source, 'anonymous')
+  const flight = preview.find(({ field }) => field === 'Flight_Date')
+  assert.equal(flight.currentValue, '2027-03-01 09:30:00 AM')
+  assert.equal(flight.anonymousValue, '2027-04-02 11:45:00 AM')
+  const selected = {
+    ...pair,
+    mergeSources: { Requested_WorkProgram: 'employee', Flight_Date: 'employee' },
+  }
+  const updated = buildJoinMergePreview(rows, selected)
+  assert.equal(updated.find(({ field }) => field === 'Requested_WorkProgram').mergedValue, 'Canadian')
+  assert.equal(updated.find(({ field }) => field === 'Flight_Date').mergedValue, flight.currentValue)
+  const [request] = buildJoinRequests([selected])
+  assert.equal(request.Merge_Field_Sources.Requested_WorkProgram, 'employee')
+  assert.equal(request.Merge_Field_Sources.Flight_DateTime, 'employee')
 })
 
 test('join merge renders two directly selectable rows with defaults and locked blanks', async (t) => {
@@ -143,7 +190,7 @@ test('join merge renders two directly selectable rows with defaults and locked b
   const { createServer } = await import('vite')
   const server = await createServer({
     configFile: false,
-    server: { middlewareMode: true },
+    server: { middlewareMode: true, hmr: false },
     appType: 'custom',
   })
   t.after(() => server.close())
