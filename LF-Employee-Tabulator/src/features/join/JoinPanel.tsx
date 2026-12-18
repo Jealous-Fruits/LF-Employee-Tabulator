@@ -72,8 +72,8 @@ export function JoinPanel({ rows, pairs, ready, saving, onPairsChange }: JoinPan
         <div className="transfer-intro">
           <p>
             Link an existing employee with an anonymous (negative-numbered)
-            record. The employee keeps its number and name; every other value
-            comes from the anonymous record when it has one.
+            record. The employee keeps its number, name, and work program.
+            Select which values to keep for the other fields.
           </p>
           <p className="transfer-draft-notice">
             Save joins to the Laserfiche form. Both records are marked Join and
@@ -238,7 +238,7 @@ function JoinMergePreview({
   return (
     <div className="join-preview">
       <p className="join-preview-hint">
-        Highlighted values will be kept. Select the other value in a column to switch.
+        Highlighted values will be kept. Select the other value to switch, except in locked columns.
       </p>
       {fields.length === 0 ? (
         <p className="transfer-empty">Neither record has values to merge.</p>
@@ -249,7 +249,14 @@ function JoinMergePreview({
               <tr>
                 <th scope="col">Source</th>
                 {fields.map((field) => (
-                  <th key={field.field} scope="col">{field.label}</th>
+                  <th key={field.field} scope="col">
+                    {field.label}
+                    {field.locked && (
+                      <span className="join-merge-lock" title="Always kept from the real employee">
+                        Locked
+                      </span>
+                    )}
+                  </th>
                 ))}
               </tr>
             </thead>
@@ -268,10 +275,11 @@ function JoinMergePreview({
                       <td key={field.field}>
                         <button
                           type="button"
-                          className={`join-merge-value${selected ? ' is-selected' : ''}`}
+                          className={`join-merge-value${selected ? ' is-selected' : ''}${field.locked ? ' is-locked' : ''}`}
+                          title={field.locked ? 'Work program is locked to the real employee' : undefined}
                           aria-label={`Use ${source === 'employee' ? 'real employee' : 'anonymous record'} value for ${field.label}`}
                           aria-pressed={selected}
-                          disabled={disabled || !field.currentValue || !field.anonymousValue}
+                          disabled={disabled || field.locked || !field.currentValue || !field.anonymousValue}
                           onClick={() => onSourceChange(field.field, source)}
                         >
                           <span className="join-merge-indicator" aria-hidden="true" />

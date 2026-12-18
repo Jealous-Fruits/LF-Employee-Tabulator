@@ -567,6 +567,27 @@
   color: var(--muted);
 }
 
+.join-merge-lock {
+  display: inline-block;
+  margin-left: 6px;
+  border: 1px solid #cbd5ce;
+  border-radius: 3px;
+  padding: 1px 5px;
+  background: #edf1ee;
+  color: #46554c;
+  font-size: 9px;
+  text-transform: uppercase;
+}
+
+.join-merge-value.is-locked {
+  border-style: solid;
+  cursor: not-allowed;
+}
+
+.join-merge-value.is-locked.is-selected {
+  background: repeating-linear-gradient(135deg, #e4efe8, #e4efe8 6px, #dce8e0 6px, #dce8e0 12px);
+}
+
 .join-merge-indicator {
   flex: 0 0 12px;
   height: 12px;

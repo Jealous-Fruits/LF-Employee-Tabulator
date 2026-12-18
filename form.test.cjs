@@ -1205,7 +1205,7 @@ test("join saves honor selected real and anonymous field sources", async () => {
   assert.equal(bridge.outputRows[2].Request_Status, "Join");
 });
 
-test("join saves selected work programs and flights including real employee work-program fallback", async () => {
+test("join locks work program to the real employee while keeping flights selectable", async () => {
   for (const source of ["employee", "anonymous"]) {
     const bridge = createBridge(undefined, "HR", {
       employeeWorkprogramRows: [{
@@ -1250,13 +1250,36 @@ test("join saves selected work programs and flights including real employee work
     await bridge.context.writeSaveComponents(changes, operation);
     const real = bridge.outputRows.find((row) => row.Employee_Number === "100");
     const useEmployee = source === "employee";
-    assert.equal(real.Requested_WorkProgram, useEmployee ? "Canadian" : "LMIA");
+    assert.equal(real.Requested_WorkProgram, "Canadian");
     assert.equal(real.Flight_Number, useEmployee ? "AC100" : "WS200");
     assert.equal(real.Flight_Carrier, useEmployee ? "Air Canada" : "WestJet");
     assert.equal(real.Flight_Date.dateStr, useEmployee ? "2027-03-01" : "2027-04-02");
     assert.equal(real.Flight_Date.timeStr, useEmployee ? "09:30:00 AM" : "11:45:00 AM");
     assert.equal(real.Request_Status, "Join");
   }
+});
+
+test("join does not copy an anonymous work program when the real program is blank", async () => {
+  const bridge = createBridge(undefined, "HR", {
+    inputRows: [
+      { Employee_Number: "100", Requested_WorkProgram: "" },
+      { Employee_Number: "-200", Requested_WorkProgram: "LMIA" },
+    ],
+  });
+  const changes = {
+    join: {
+      requests: [{
+        Employee_Number: "100",
+        Anonymous_Employee_Number: "-200",
+        Merge_Field_Sources: { Requested_WorkProgram: "anonymous" },
+      }],
+    },
+  };
+  const operation = bridge.context.getSaveOperation("join-blank-program", changes);
+  await bridge.context.writeSaveComponents(changes, operation);
+  const real = bridge.outputRows.find((row) => row.Employee_Number === "100");
+  assert.equal(real.Requested_WorkProgram, "");
+  assert.equal(real.Request_Status, "Join");
 });
 
 test("transfer saves write group output rows and employee TransferGroupID links", async () => {

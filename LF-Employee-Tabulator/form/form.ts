@@ -2763,6 +2763,12 @@ async function writeJoinsToOutputTable(requests: BridgeRow[]) {
       Request_Status: JOIN_REQUEST_STATUS,
     };
     for (const [key, requestField] of Object.entries(JOIN_MERGE_FIELDS)) {
+      if (key === "requestedworkprogram") {
+        merged[requestField] = employee
+          ? tableFieldText(employee.row[employee.columns.get(key)!.field])
+          : "";
+        continue;
+      }
       const source = (
         request.Merge_Field_Sources as BridgeRow | undefined
       )?.[requestField] ?? "anonymous";

@@ -24,6 +24,7 @@ type JoinMergePreview = {
   anonymousValue: string
   mergedValue: string
   source: JoinMergeSource
+  locked?: boolean
 }
 
 type JoinMergeSource = 'employee' | 'anonymous'
@@ -62,7 +63,8 @@ function isBlankJoinValue(value: unknown): boolean {
 }
 
 function defaultJoinMergeSource(field: string): JoinMergeSource {
-  return field === 'Phone_Number' || field === 'Email' || field === 'Gender'
+  return field === 'Requested_WorkProgram' ||
+    field === 'Phone_Number' || field === 'Email' || field === 'Gender'
     ? 'employee'
     : 'anonymous'
 }
@@ -101,11 +103,12 @@ function buildJoinMergePreview(
     const employeeValue = joinFieldValue(employee, field)
     const anonymousBlank = isBlankJoinValue(anonymousValue)
     const employeeBlank = isBlankJoinValue(employeeValue)
-    if (anonymousBlank && employeeBlank) return []
+    const locked = field === 'Requested_WorkProgram'
+    if (anonymousBlank && employeeBlank && !locked) return []
     const incoming = anonymousBlank ? '' : displayJoinValue(anonymousValue)
     const current = employeeBlank ? '' : displayJoinValue(employeeValue)
     const requestedSource = pair.mergeSources?.[field] ?? defaultJoinMergeSource(field)
-    const source = anonymousBlank
+    const source = locked || anonymousBlank
       ? 'employee'
       : employeeBlank
         ? 'anonymous'
@@ -118,6 +121,7 @@ function buildJoinMergePreview(
       anonymousValue: incoming,
       mergedValue,
       source,
+      ...(locked ? { locked: true } : {}),
     }]
   })
 }
@@ -195,7 +199,9 @@ function buildJoinRequests(pairs: JoinPair[]) {
       Merge_Field_Sources: Object.fromEntries(
         JOIN_MERGE_FIELDS.map(({ field }) => [
           field === 'Flight_Date' ? 'Flight_DateTime' : field,
-          mergeSources?.[field] ?? defaultJoinMergeSource(field),
+          field === 'Requested_WorkProgram'
+            ? 'employee'
+            : mergeSources?.[field] ?? defaultJoinMergeSource(field),
         ]),
       ),
     }))
