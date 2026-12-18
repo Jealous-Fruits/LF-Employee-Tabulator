@@ -1,6 +1,48 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { buildJoinMergePreview, buildJoinRequests } from './model.ts'
+import {
+  buildJoinCandidates,
+  buildJoinMergePreview,
+  buildJoinRequests,
+  searchJoinCandidates,
+} from './model.ts'
+
+test('join name search handles accents, punctuation, word order and separate name fields', () => {
+  const { employees, anonymous } = buildJoinCandidates([
+    { __lfRowId: '1', Employee_Number: '100', FullName: 'García, José Luis' },
+    {
+      __lfRowId: '2', Employee_Number: '-200', FullName: '',
+      FirstName: 'María Elena', LastName: 'López',
+    },
+    {
+      __lfRowId: '3', Employee_Number: '-201',
+      First_Name: 'Rosa', Last_Name: 'Gómez',
+    },
+  ], [])
+  assert.equal(searchJoinCandidates(employees, '  JOSE   garcia ')[0].employeeNumber, '100')
+  assert.equal(searchJoinCandidates(anonymous, 'lopez maria')[0].employeeNumber, '-200')
+  assert.equal(searchJoinCandidates(anonymous, 'rosa gomez')[0].employeeNumber, '-201')
+  assert.match(anonymous[0].label, /María Elena López/)
+  assert.deepEqual(searchJoinCandidates(employees, 'nobody'), [])
+})
+
+test('join number search checks all records and ranks exact numbers before partial matches', () => {
+  const rows = Array.from({ length: 300 }, (_, index) => ({
+    __lfRowId: String(index),
+    Employee_Number: String(1000 + index),
+    FullName: 'Same Name',
+  }))
+  const { employees, anonymous } = buildJoinCandidates([
+    ...rows,
+    { __lfRowId: 'real', Employee_Number: '12', FullName: 'Same Name' },
+    { __lfRowId: 'partial', Employee_Number: '-123', FullName: 'Anonymous' },
+    { __lfRowId: 'exact', Employee_Number: '-12', FullName: 'Anonymous' },
+  ], [])
+  assert.equal(searchJoinCandidates(employees, '#12')[0].employeeNumber, '12')
+  assert.equal(searchJoinCandidates(employees, '1299')[0].employeeNumber, '1299')
+  assert.equal(searchJoinCandidates(anonymous, '-12')[0].employeeNumber, '-12')
+  assert.equal(searchJoinCandidates(anonymous, '12')[0].employeeNumber, '-12')
+})
 
 test('join preview defaults to the populated value when one source is blank', () => {
   const preview = buildJoinMergePreview([

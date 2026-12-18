@@ -669,6 +669,33 @@
   min-height: 35px;
 }
 
+.join-selection-form {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  align-items: start;
+}
+
+.join-candidate-picker {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}
+
+.join-candidate-picker select {
+  width: 100%;
+  min-width: 0;
+}
+
+.join-search-status {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.join-selection-form > .button {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+
 .transfer-empty {
   margin: 30px 0;
   color: var(--muted);

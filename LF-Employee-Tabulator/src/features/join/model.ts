@@ -103,13 +103,42 @@ function buildJoinMergePreview(
   })
 }
 
+function joinCandidateName(row: EmployeeRow): string {
+  return String(row.FullName ?? '').trim() ||
+    [
+      row.FirstName || row.First_Name,
+      row.LastName || row.Last_Name,
+    ].map((value) => String(value ?? '').trim()).filter(Boolean).join(' ')
+}
+
 function candidateLabel(row: EmployeeRow, employeeNumber: string): string {
-  const name = String(row.FullName ?? '').trim()
+  const name = joinCandidateName(row)
   const details = [row.Workprogram, row.Farm, row.Role]
     .map((value) => String(value ?? '').trim())
     .filter(Boolean)
     .join(' | ')
   return `${name || 'Unnamed'} (#${employeeNumber})${details ? ` - ${details}` : ''}`
+}
+
+function normalizeJoinSearch(value: string): string {
+  return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+    .replace(/[^\p{L}\p{N}-]+/gu, ' ').trim()
+}
+
+function searchJoinCandidates(candidates: JoinCandidate[], query: string): JoinCandidate[] {
+  const search = normalizeJoinSearch(query)
+  if (!search) return candidates
+  const words = search.split(/\s+/)
+  const matches = candidates.filter((candidate) => {
+    const label = normalizeJoinSearch(candidate.label)
+    return words.every((word) => label.includes(word))
+  })
+  return matches.sort((a, b) => {
+    const exactNumber = (candidate: JoinCandidate) =>
+      candidate.employeeNumber === search ||
+      (!search.startsWith('-') && candidate.employeeNumber === `-${search}`)
+    return Number(exactNumber(b)) - Number(exactNumber(a))
+  })
 }
 
 function buildJoinCandidates(rows: EmployeeRow[], pairs: JoinPair[]) {
@@ -162,6 +191,8 @@ export {
   buildJoinMergePreview,
   buildJoinRequests,
   defaultJoinMergeSource,
+  joinCandidateName,
+  searchJoinCandidates,
   JOIN_MERGE_FIELDS,
   unsavedJoinCount,
 }

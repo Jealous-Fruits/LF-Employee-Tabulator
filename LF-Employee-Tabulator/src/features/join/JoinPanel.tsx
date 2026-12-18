@@ -1,7 +1,12 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { buildJoinCandidates, buildJoinMergePreview } from './model'
-import type { JoinCandidate, JoinPair } from './model'
+import {
+  buildJoinCandidates,
+  buildJoinMergePreview,
+  joinCandidateName,
+  searchJoinCandidates,
+} from './model'
+import type { JoinPair } from './model'
 import type { EmployeeRow } from '../../types'
 
 type JoinPanelProps = {
@@ -14,14 +19,6 @@ type JoinPanelProps = {
 
 const MAX_VISIBLE_OPTIONS = 200
 
-function filterCandidates(candidates: JoinCandidate[], filter: string) {
-  const text = filter.trim().toLowerCase()
-  const matches = text
-    ? candidates.filter((candidate) => candidate.label.toLowerCase().includes(text))
-    : candidates
-  return matches.slice(0, MAX_VISIBLE_OPTIONS)
-}
-
 export function JoinPanel({ rows, pairs, ready, saving, onPairsChange }: JoinPanelProps) {
   const [employeeFilter, setEmployeeFilter] = useState('')
   const [anonymousFilter, setAnonymousFilter] = useState('')
@@ -32,15 +29,20 @@ export function JoinPanel({ rows, pairs, ready, saving, onPairsChange }: JoinPan
   const labels = new Map(
     rows.map((row) => [
       String(row.Employee_Number ?? '').trim(),
-      String(row.FullName ?? '').trim(),
+      joinCandidateName(row),
     ]),
   )
-  const visibleEmployees = filterCandidates(employees, employeeFilter)
-  const visibleAnonymous = filterCandidates(anonymous, anonymousFilter)
+  const matchingEmployees = searchJoinCandidates(employees, employeeFilter)
+  const matchingAnonymous = searchJoinCandidates(anonymous, anonymousFilter)
+  const visibleEmployees = matchingEmployees.slice(0, MAX_VISIBLE_OPTIONS)
+  const visibleAnonymous = matchingAnonymous.slice(0, MAX_VISIBLE_OPTIONS)
+  const canAddPair = ready && !saving &&
+    visibleEmployees.some((candidate) => candidate.employeeNumber === employeeNumber) &&
+    visibleAnonymous.some((candidate) => candidate.employeeNumber === anonymousNumber)
 
   function addPair(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!employeeNumber || !anonymousNumber) return
+    if (!canAddPair) return
     onPairsChange([...pairs, { employeeNumber, anonymousNumber, saved: false }])
     setEmployeeNumber('')
     setAnonymousNumber('')
@@ -79,59 +81,85 @@ export function JoinPanel({ rows, pairs, ready, saving, onPairsChange }: JoinPan
           </p>
         </div>
 
-        <form className="transfer-create-form" onSubmit={addPair}>
-          <label>
-            Find employee
-            <input
-              type="search"
-              value={employeeFilter}
-              onChange={(event) => setEmployeeFilter(event.currentTarget.value)}
-              placeholder="Name or number"
-            />
-          </label>
-          <label>
-            Employee
-            <select
-              value={employeeNumber}
-              onChange={(event) => setEmployeeNumber(event.currentTarget.value)}
-              required
-            >
-              <option value="">Select an employee</option>
-              {visibleEmployees.map((candidate) => (
-                <option key={candidate.employeeNumber} value={candidate.employeeNumber}>
-                  {candidate.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Find anonymous record
-            <input
-              type="search"
-              value={anonymousFilter}
-              onChange={(event) => setAnonymousFilter(event.currentTarget.value)}
-              placeholder="Details or number"
-            />
-          </label>
-          <label>
-            Anonymous record
-            <select
-              value={anonymousNumber}
-              onChange={(event) => setAnonymousNumber(event.currentTarget.value)}
-              required
-            >
-              <option value="">Select an anonymous record</option>
-              {visibleAnonymous.map((candidate) => (
-                <option key={candidate.employeeNumber} value={candidate.employeeNumber}>
-                  {candidate.label}
-                </option>
-              ))}
-            </select>
-          </label>
+        <form className="transfer-create-form join-selection-form" onSubmit={addPair}>
+          <div className="join-candidate-picker">
+            <label>
+              Find employee
+              <input
+                type="search"
+                value={employeeFilter}
+                onChange={(event) => {
+                  setEmployeeFilter(event.currentTarget.value)
+                  setEmployeeNumber('')
+                }}
+                disabled={!ready || saving}
+                placeholder="First name, last name, or employee number"
+              />
+            </label>
+            <label>
+              Employee
+              <select
+                value={employeeNumber}
+                onChange={(event) => setEmployeeNumber(event.currentTarget.value)}
+                required
+                size={6}
+                disabled={!ready || saving}
+              >
+                <option value="">Select an employee</option>
+                {visibleEmployees.map((candidate) => (
+                  <option key={candidate.employeeNumber} value={candidate.employeeNumber}>
+                    {candidate.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p role="status" className="join-search-status">
+              {matchingEmployees.length === 0
+                ? 'No matching employees.'
+                : `${matchingEmployees.length} employees found.${matchingEmployees.length > MAX_VISIBLE_OPTIONS ? ` Showing the first ${MAX_VISIBLE_OPTIONS}; refine your search.` : ''}`}
+            </p>
+          </div>
+          <div className="join-candidate-picker">
+            <label>
+              Find anonymous record
+              <input
+                type="search"
+                value={anonymousFilter}
+                onChange={(event) => {
+                  setAnonymousFilter(event.currentTarget.value)
+                  setAnonymousNumber('')
+                }}
+                disabled={!ready || saving}
+                placeholder="First name, last name, or employee number"
+              />
+            </label>
+            <label>
+              Anonymous record
+              <select
+                value={anonymousNumber}
+                onChange={(event) => setAnonymousNumber(event.currentTarget.value)}
+                required
+                size={6}
+                disabled={!ready || saving}
+              >
+                <option value="">Select an anonymous record</option>
+                {visibleAnonymous.map((candidate) => (
+                  <option key={candidate.employeeNumber} value={candidate.employeeNumber}>
+                    {candidate.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p role="status" className="join-search-status">
+              {matchingAnonymous.length === 0
+                ? 'No matching anonymous records.'
+                : `${matchingAnonymous.length} anonymous records found.${matchingAnonymous.length > MAX_VISIBLE_OPTIONS ? ` Showing the first ${MAX_VISIBLE_OPTIONS}; refine your search.` : ''}`}
+            </p>
+          </div>
           <button
             className="button button-primary"
             type="submit"
-            disabled={!ready || saving || !employeeNumber || !anonymousNumber}
+            disabled={!canAddPair}
           >
             Add join
           </button>
